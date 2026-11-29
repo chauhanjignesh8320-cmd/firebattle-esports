@@ -16,9 +16,11 @@ import com.example.data.model.TournamentMatch
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.model.WithdrawalRequest
+import com.example.ui.components.matchRoomTopic
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.messaging.messaging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -169,7 +171,14 @@ class PlayerViewModel(
     ) {
         val cleanIgn = customIgn.trim().ifBlank { profile.ign }
         runAction("Joined ${match.title} • Slot #$slotNumber ($cleanIgn)!") {
-            repository.joinMatchAtomic(match.id, profile, slotNumber, cleanIgn)
+            repository.joinMatchAtomic(match.id, profile, slotNumber, cleanIgn).also { result ->
+                if (result.isSuccess) {
+                    val topic = matchRoomTopic(match.id)
+                    if (topic != "match_") {
+                        runCatching { Firebase.messaging.subscribeToTopic(topic) }
+                    }
+                }
+            }
         }
     }
 

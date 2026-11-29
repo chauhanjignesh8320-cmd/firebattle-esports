@@ -126,6 +126,52 @@ export async function sendFcmAdminDepositAlert({
   return json;
 }
 
+export async function sendFcmRoomReadyAlert({
+  matchId,
+  title,
+  game,
+  matchTime,
+  roomId,
+  roomPass,
+}) {
+  const safeMatchId = String(matchId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 120);
+  if (!safeMatchId) {
+    throw new Error('Invalid matchId for FCM topic.');
+  }
+  const token = await getFcmMessagingToken();
+  const url = `https://fcm.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/messages:send`;
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      message: {
+        topic: `match_${safeMatchId}`,
+        data: {
+          type: 'room_ready',
+          matchId: safeMatchId,
+          title: String(title || 'Tournament Match').slice(0, 120),
+          game: String(game || 'Free Fire MAX').slice(0, 60),
+          matchTime: String(matchTime || '').slice(0, 60),
+          roomId: String(roomId || '').slice(0, 40),
+          roomPass: String(roomPass || '').slice(0, 40),
+        },
+        android: {
+          priority: 'HIGH',
+          ttl: '3600s',
+        },
+      },
+    }),
+  });
+  const json = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    throw new Error(json?.error?.message || `FCM send failed (${resp.status})`);
+  }
+  return json;
+}
+
 export function parseServiceAccountJson() {
   const raw = (process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim();
   if (!raw) return null;
@@ -211,6 +257,7 @@ export async function verifyFirebaseIdToken(idToken) {
   return {
     uid: payload.sub.trim(),
     email: typeof payload.email === 'string' ? payload.email : '',
+    emailVerified: Boolean(payload.email_verified),
   };
 }
 

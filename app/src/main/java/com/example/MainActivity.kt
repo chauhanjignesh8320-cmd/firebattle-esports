@@ -52,8 +52,13 @@ import com.example.data.model.PlayerTab
 import com.example.data.model.UiState
 import com.example.data.model.sanitizeReferralCode
 import com.example.notifications.AdminNotificationHelper
+import com.example.ui.components.EXTRA_OPEN_ROOM_ALERTS
 import com.example.ui.components.ErrorBannerCard
 import com.example.ui.components.FirebattleTopBar
+import com.example.ui.components.ensureRoomAlertChannel
+import com.example.ui.components.markRoomAlertsSeenQuietly
+import com.example.ui.components.matchRoomTopic
+import com.example.ui.components.notifyRoomCredentialsReady
 import com.example.ui.screens.AdminDashboardScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.PlayerDashboardScreen
@@ -76,11 +81,13 @@ class MainActivity : ComponentActivity() {
     private var referralDeepLinkTrigger by mutableIntStateOf(0)
     private var deepLinkPhonePeOrderId by mutableStateOf("")
     private var openAdminDepositsSignal by mutableIntStateOf(0)
+    private var openRoomAlertsSignal by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         AdminNotificationHelper.ensureChannel(applicationContext)
+        ensureRoomAlertChannel(applicationContext)
         val prefs = getSharedPreferences("firebattle_prefs", Context.MODE_PRIVATE)
         val extractedReferral = extractReferralCodeFromIntent(intent)
         if (extractedReferral.isNotBlank()) {
@@ -97,6 +104,9 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(AdminNotificationHelper.EXTRA_OPEN_ADMIN_DEPOSITS, false) == true) {
             openAdminDepositsSignal += 1
         }
+        if (intent?.getBooleanExtra(EXTRA_OPEN_ROOM_ALERTS, false) == true) {
+            openRoomAlertsSignal += 1
+        }
         setContent {
             FirebattleTheme {
                 AppContent(
@@ -104,12 +114,14 @@ class MainActivity : ComponentActivity() {
                     referralDeepLinkTrigger = referralDeepLinkTrigger,
                     phonePeReturnOrderId = deepLinkPhonePeOrderId,
                     openAdminDepositsSignal = openAdminDepositsSignal,
+                    openRoomAlertsSignal = openRoomAlertsSignal,
                     onConsumeReferralDeepLink = {
                         prefs.edit().remove("pending_referral_code").apply()
                         deepLinkReferralCode = ""
                     },
                     onConsumePhonePeReturnOrder = { deepLinkPhonePeOrderId = "" },
-                    onConsumeOpenAdminDeposits = { openAdminDepositsSignal = 0 }
+                    onConsumeOpenAdminDeposits = { openAdminDepositsSignal = 0 },
+                    onConsumeOpenRoomAlerts = { openRoomAlertsSignal = 0 }
                 )
             }
         }
@@ -134,6 +146,9 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra(AdminNotificationHelper.EXTRA_OPEN_ADMIN_DEPOSITS, false)) {
             openAdminDepositsSignal += 1
         }
+        if (intent.getBooleanExtra(EXTRA_OPEN_ROOM_ALERTS, false)) {
+            openRoomAlertsSignal += 1
+        }
     }
 
     private fun extractPhonePeOrderIdFromIntent(intent: Intent?): String {
@@ -141,7 +156,8 @@ class MainActivity : ComponentActivity() {
         val isCustomPhonePeReturn = uri.scheme.equals("firebattle", ignoreCase = true) &&
             uri.host.equals("phonepe-return", ignoreCase = true)
         val isWebPhonePeReturn = uri.scheme.equals("https", ignoreCase = true) &&
-            (uri.host.equals("firebetal.com", ignoreCase = true) ||
+            (uri.host.equals("firebattle-esports-k62s.vercel.app", ignoreCase = true) ||
+                uri.host.equals("firebetal.com", ignoreCase = true) ||
                 uri.host.equals("www.firebetal.com", ignoreCase = true)) &&
             (uri.path ?: "").startsWith("/phonepe-return")
         if (!isCustomPhonePeReturn && !isWebPhonePeReturn) return ""
@@ -194,9 +210,11 @@ fun AppContent(
     referralDeepLinkTrigger: Int = 0,
     phonePeReturnOrderId: String = "",
     openAdminDepositsSignal: Int = 0,
+    openRoomAlertsSignal: Int = 0,
     onConsumeReferralDeepLink: () -> Unit = {},
     onConsumePhonePeReturnOrder: () -> Unit = {},
-    onConsumeOpenAdminDeposits: () -> Unit = {}
+    onConsumeOpenAdminDeposits: () -> Unit = {},
+    onConsumeOpenRoomAlerts: () -> Unit = {}
 ) {
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
     DisposableEffect(Unit) {
@@ -223,9 +241,11 @@ fun AppContent(
                 referralDeepLinkTrigger = referralDeepLinkTrigger,
                 phonePeReturnOrderId = phonePeReturnOrderId,
                 openAdminDepositsSignal = openAdminDepositsSignal,
+                openRoomAlertsSignal = openRoomAlertsSignal,
                 onConsumeReferralDeepLink = onConsumeReferralDeepLink,
                 onConsumePhonePeReturnOrder = onConsumePhonePeReturnOrder,
-                onConsumeOpenAdminDeposits = onConsumeOpenAdminDeposits
+                onConsumeOpenAdminDeposits = onConsumeOpenAdminDeposits,
+                onConsumeOpenRoomAlerts = onConsumeOpenRoomAlerts
             )
         }
     }
@@ -240,9 +260,11 @@ private fun AuthenticatedArenaShell(
     referralDeepLinkTrigger: Int = 0,
     phonePeReturnOrderId: String = "",
     openAdminDepositsSignal: Int = 0,
+    openRoomAlertsSignal: Int = 0,
     onConsumeReferralDeepLink: () -> Unit = {},
     onConsumePhonePeReturnOrder: () -> Unit = {},
-    onConsumeOpenAdminDeposits: () -> Unit = {}
+    onConsumeOpenAdminDeposits: () -> Unit = {},
+    onConsumeOpenRoomAlerts: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -301,6 +323,21 @@ private fun AuthenticatedArenaShell(
     ) { granted ->
         if (granted) {
             AdminNotificationHelper.ensureChannel(context)
+            ensureRoomAlertChannel(context)
+        }
+    }
+
+    LaunchedEffect(currentUserId) {
+        ensureRoomAlertChannel(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !askedNotificationPermission) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                askedNotificationPermission = true
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
         }
     }
 
@@ -309,20 +346,58 @@ private fun AuthenticatedArenaShell(
         if (isAdmin) {
             AdminNotificationHelper.ensureChannel(context)
             Firebase.messaging.subscribeToTopic(AdminNotificationHelper.TOPIC_ADMIN_DEPOSITS)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !askedNotificationPermission) {
-                val granted = ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.POST_NOTIFICATIONS
-                ) == PackageManager.PERMISSION_GRANTED
-                if (!granted) {
-                    askedNotificationPermission = true
-                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
-            }
         } else {
             Firebase.messaging.unsubscribeFromTopic(AdminNotificationHelper.TOPIC_ADMIN_DEPOSITS)
             if (currentMode == AppMode.ADMIN) {
                 currentMode = AppMode.PLAYER
+            }
+        }
+    }
+
+    val roomSnapshotInitialized = remember(currentUserId) { booleanArrayOf(false) }
+    val knownRoomCreds = remember(currentUserId) { mutableMapOf<String, String>() }
+
+    LaunchedEffect(currentUserId, joinedIdsState, matchesState) {
+        val joinedIds = (joinedIdsState as? UiState.Success)?.data ?: return@LaunchedEffect
+        val liveMatches = (matchesState as? UiState.Success)?.data ?: return@LaunchedEffect
+        val joinedLiveMatches = liveMatches.filter { it.id in joinedIds }
+
+        val prefs = context.getSharedPreferences("firebattle_prefs", Context.MODE_PRIVATE)
+        val previousTopics = prefs.getStringSet("subscribed_match_topics", emptySet()).orEmpty()
+        val desiredTopics = joinedLiveMatches
+            .map { matchRoomTopic(it.id) }
+            .filter { it != "match_" }
+            .toSet()
+
+        (desiredTopics - previousTopics).forEach { topic ->
+            runCatching { Firebase.messaging.subscribeToTopic(topic) }
+        }
+        (previousTopics - desiredTopics).forEach { topic ->
+            runCatching { Firebase.messaging.unsubscribeFromTopic(topic) }
+        }
+        if (desiredTopics != previousTopics) {
+            prefs.edit().putStringSet("subscribed_match_topics", desiredTopics).apply()
+        }
+
+        if (!roomSnapshotInitialized[0]) {
+            roomSnapshotInitialized[0] = true
+            markRoomAlertsSeenQuietly(context, joinedLiveMatches)
+            joinedLiveMatches.forEach { m ->
+                knownRoomCreds[m.id] = "${m.roomId.trim()}|${m.roomPass.trim()}"
+            }
+        } else {
+            joinedLiveMatches.forEach { m ->
+                val cleanId = m.roomId.trim()
+                val cleanPass = m.roomPass.trim()
+                val credKey = "$cleanId|$cleanPass"
+                val prevKey = knownRoomCreds[m.id]
+                if (cleanId.isNotBlank() && prevKey != credKey) {
+                    notifyRoomCredentialsReady(context, m)
+                    scope.launch {
+                        snackbarHostState.showSnackbar("🔑 Room Ready: ${m.title} • ID: $cleanId")
+                    }
+                }
+                knownRoomCreds[m.id] = credKey
             }
         }
     }
@@ -362,6 +437,16 @@ private fun AuthenticatedArenaShell(
             currentMode = AppMode.ADMIN
             adminDepositsTabTrigger += 1
             onConsumeOpenAdminDeposits()
+        }
+    }
+
+    LaunchedEffect(openRoomAlertsSignal) {
+        if (openRoomAlertsSignal > 0) {
+            currentMode = AppMode.PLAYER
+            showLudoArena = false
+            selectedPlayerTab = PlayerTab.TOURNAMENTS
+            alertsDialogTrigger += 1
+            onConsumeOpenRoomAlerts()
         }
     }
 
@@ -440,6 +525,11 @@ private fun AuthenticatedArenaShell(
     val handleLogout = {
         AdminNotificationHelper.setAdminDeviceFlag(context, false)
         Firebase.messaging.unsubscribeFromTopic(AdminNotificationHelper.TOPIC_ADMIN_DEPOSITS)
+        val prefs = context.getSharedPreferences("firebattle_prefs", Context.MODE_PRIVATE)
+        prefs.getStringSet("subscribed_match_topics", emptySet()).orEmpty().forEach { topic ->
+            runCatching { Firebase.messaging.unsubscribeFromTopic(topic) }
+        }
+        prefs.edit().remove("subscribed_match_topics").apply()
         signOut(
             credentialManager = credentialManager,
             scope = scope

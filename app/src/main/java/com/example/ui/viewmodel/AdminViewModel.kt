@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.firebase.AdminPushNotifier
 import com.example.data.firebase.FirebattleRepository
 import com.example.data.firebase.LudoRepository
 import com.example.data.model.AppInstall
@@ -16,8 +17,11 @@ import com.example.data.model.TournamentMatch
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.model.WithdrawalRequest
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -193,8 +197,25 @@ class AdminViewModel(
     }
 
     fun updateRoomCredentials(matchId: String, roomId: String, roomPass: String) {
-        runAction("Room ID & Password updated!") {
-            repository.updateRoomCredentials(matchId, roomId, roomPass)
+        val cleanRoomId = roomId.trim()
+        val successMessage = if (cleanRoomId.isNotBlank()) {
+            "Room ID & Password updated! Registered players notified."
+        } else {
+            "Room credentials cleared."
+        }
+        runAction(successMessage) {
+            repository.updateRoomCredentials(matchId, roomId, roomPass).also { result ->
+                if (result.isSuccess && cleanRoomId.isNotBlank()) {
+                    viewModelScope.launch {
+                        val idToken = runCatching {
+                            Firebase.auth.currentUser?.getIdToken(false)?.await()?.token
+                        }.getOrNull()
+                        if (!idToken.isNullOrBlank()) {
+                            AdminPushNotifier.notifyRoomReady(idToken, matchId)
+                        }
+                    }
+                }
+            }
         }
     }
 
