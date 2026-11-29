@@ -468,6 +468,7 @@ fun PlayerDashboardScreen(
                         onSubmitWithdrawal = onSubmitWithdrawal,
                         onApplyReferralCode = onApplyReferralCode,
                         onUpdateProfile = onUpdateProfile,
+                        onOpenAlerts = { showAlertsDialog = true },
                         onCopyFeedback = onCopyFeedback,
                         onLogout = onLogout,
                         modifier = Modifier.widthIn(max = 840.dp)
@@ -542,6 +543,7 @@ fun PlayerDashboardScreen(
                     onSubmitWithdrawal = onSubmitWithdrawal,
                     onApplyReferralCode = onApplyReferralCode,
                     onUpdateProfile = onUpdateProfile,
+                    onOpenAlerts = { showAlertsDialog = true },
                     onCopyFeedback = onCopyFeedback,
                     onLogout = onLogout,
                     modifier = Modifier.padding(innerPadding)
@@ -723,11 +725,14 @@ private fun PlayerTabContent(
     onSubmitWithdrawal: (String, String, () -> Unit) -> Unit,
     onApplyReferralCode: (String, () -> Unit) -> Unit,
     onUpdateProfile: (String, String, String, () -> Unit) -> Unit,
+    onOpenAlerts: () -> Unit = {},
     onCopyFeedback: (String) -> Unit,
     onLogout: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val joinedCount = (joinedMatchIdsState as? UiState.Success)?.data?.size ?: 0
+    val completedMatchesList = (completedMatchesState as? UiState.Success)?.data.orEmpty()
+    val myRegistrationsList = (myRegistrationsListState as? UiState.Success)?.data.orEmpty()
     when (selectedTab) {
         PlayerTab.TOURNAMENTS -> TournamentsSection(
             profile = profile,
@@ -793,6 +798,11 @@ private fun PlayerTabContent(
             onUpdateProfile = onUpdateProfile,
             onCopyFeedback = onCopyFeedback,
             onLogout = onLogout,
+            completedMatches = completedMatchesList,
+            myRegistrations = myRegistrationsList,
+            onOpenWallet = { onSelectTab(PlayerTab.WALLET) },
+            onOpenHistory = { onSelectTab(PlayerTab.REQUESTS) },
+            onOpenAlerts = onOpenAlerts,
             modifier = modifier
         )
     }

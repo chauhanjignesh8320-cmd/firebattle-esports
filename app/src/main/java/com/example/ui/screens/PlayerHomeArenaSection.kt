@@ -611,8 +611,7 @@ fun PlayerHomeArenaSection(
     }
 
     if (showContactDialog) {
-        ContactOrganizerDialog(
-            settings = settings,
+        FireBetalSupportDialog(
             onCopyFeedback = onCopyFeedback,
             onDismiss = { showContactDialog = false }
         )
@@ -876,7 +875,7 @@ private fun EsportGameGridCard(
 }
 
 @Composable
-private fun TopPlayersDialog(
+internal fun TopPlayersDialog(
     profile: UserProfile,
     completedMatches: List<TournamentMatch>,
     myRegistrations: List<MatchRegistration>,
@@ -1000,13 +999,13 @@ private fun TopPlayersDialog(
 }
 
 @Composable
-private fun ContactOrganizerDialog(
-    settings: AppSettings,
+internal fun FireBetalSupportDialog(
     onCopyFeedback: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val supportPortal = "https://firebetal.com"
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1022,16 +1021,17 @@ private fun ContactOrganizerDialog(
                     tint = BlazeOrange
                 )
                 Text(
-                    text = "Contact Organizer",
+                    text = "FIRE BETAL Support",
                     style = MaterialTheme.typography.titleLarge,
-                    color = TextPrimary
+                    color = TextPrimary,
+                    fontWeight = FontWeight.ExtraBold
                 )
             }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "Need help with match Room ID, UPI deposit approval, or withdrawal settlement? Reach the Firebattle organizer directly:",
+                    text = "Need help with match Room ID, UPI deposit verification, withdrawal payout, or Ludo matches? Reach official FIRE BETAL Support:",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
@@ -1039,34 +1039,46 @@ private fun ContactOrganizerDialog(
                 Surface(
                     color = ArenaObsidian,
                     shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, ArenaSlateBorder),
+                    border = BorderStroke(1.dp, EmeraldWin.copy(alpha = 0.45f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(12.dp),
+                            .padding(14.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Support Phone", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
                             Text(
-                                text = "+91 ${settings.adminPhone}",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontFamily = JetBrainsMonoFamily,
-                                color = EmeraldWin
+                                text = "Official Help Desk",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary
+                            )
+                            Text(
+                                text = "FIRE BETAL Support",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = EmeraldWin,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = "24x7 Tournament & Wallet Assistance",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary
                             )
                         }
                         OutlinedButton(
                             onClick = {
-                                clipboard.setText(AnnotatedString(settings.adminPhone))
-                                onCopyFeedback("Support phone copied!")
+                                clipboard.setText(AnnotatedString("FIRE BETAL Support"))
+                                onCopyFeedback("FIRE BETAL Support copied!")
                             },
                             border = BorderStroke(1.dp, ArenaSlateBorder),
                             modifier = Modifier.heightIn(min = 42.dp)
                         ) {
-                            Icon(Icons.Filled.ContentCopy, contentDescription = "Copy Phone", modifier = Modifier.size(16.dp))
+                            Icon(Icons.Filled.ContentCopy, contentDescription = "Copy Support", modifier = Modifier.size(16.dp))
                         }
                     }
                 }
@@ -1080,28 +1092,32 @@ private fun ContactOrganizerDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(12.dp),
+                            .padding(14.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Official Admin UPI", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text("Official Portal", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                             Text(
-                                text = settings.upiId,
+                                text = supportPortal,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontFamily = JetBrainsMonoFamily,
-                                color = BlazeOrange
+                                color = BlazeOrange,
+                                fontWeight = FontWeight.Bold
                             )
                         }
                         OutlinedButton(
                             onClick = {
-                                clipboard.setText(AnnotatedString(settings.upiId))
-                                onCopyFeedback("Official UPI ID copied!")
+                                clipboard.setText(AnnotatedString(supportPortal))
+                                onCopyFeedback("Support link copied!")
                             },
                             border = BorderStroke(1.dp, ArenaSlateBorder),
                             modifier = Modifier.heightIn(min = 42.dp)
                         ) {
-                            Icon(Icons.Filled.ContentCopy, contentDescription = "Copy UPI", modifier = Modifier.size(16.dp))
+                            Icon(Icons.Filled.ContentCopy, contentDescription = "Copy Portal", modifier = Modifier.size(16.dp))
                         }
                     }
                 }
@@ -1111,15 +1127,12 @@ private fun ContactOrganizerDialog(
             Button(
                 onClick = {
                     runCatching {
-                        val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:+91${settings.adminPhone}"))
-                        context.startActivity(dialIntent)
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(supportPortal)))
                     }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = EmeraldWin, contentColor = ArenaObsidian)
             ) {
-                Icon(Icons.Filled.Call, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Call Now", fontWeight = FontWeight.Bold)
+                Text("Open Support", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
