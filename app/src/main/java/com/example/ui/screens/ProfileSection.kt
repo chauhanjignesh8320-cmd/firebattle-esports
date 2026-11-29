@@ -419,9 +419,9 @@ fun ProfileSection(
                 onClick = {
                     val refCode = profile.referralCode.trim()
                     val inviteUrl = if (refCode.isNotBlank()) {
-                        "https://firebetal.com/?ref=$refCode"
+                        "https://firebattle-esports-k62s.vercel.app/?ref=$refCode"
                     } else {
-                        "https://firebetal.com"
+                        "https://firebattle-esports-k62s.vercel.app"
                     }
                     val shareBody = "Join me on FIRE BETAL Esports & Ludo Tournaments! Download & join using my invite link: $inviteUrl"
                     val shareIntent = Intent(Intent.ACTION_SEND).apply {

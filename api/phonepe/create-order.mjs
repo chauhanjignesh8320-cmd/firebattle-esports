@@ -9,7 +9,7 @@ import {
 } from '../_lib/firebaseAdminRest.mjs';
 import { createPhonePeCheckoutOrder, isPhonePeConfigured } from '../_lib/phonepeClient.mjs';
 
-const RETURN_BASE_URL = 'https://firebetal.com/phonepe-return';
+const RETURN_BASE_URL = 'https://firebattle-esports-k62s.vercel.app/phonepe-return';
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');

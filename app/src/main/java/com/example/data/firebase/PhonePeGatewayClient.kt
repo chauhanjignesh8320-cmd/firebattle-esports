@@ -21,7 +21,7 @@ sealed class PhonePeVerifyResult {
 }
 
 object PhonePeGatewayClient {
-    private const val API_BASE_URL = "https://firebetal.com"
+    private const val API_BASE_URL = "https://firebattle-esports-k62s.vercel.app"
     private const val CONNECT_TIMEOUT_MS = 15_000
     private const val READ_TIMEOUT_MS = 20_000
 

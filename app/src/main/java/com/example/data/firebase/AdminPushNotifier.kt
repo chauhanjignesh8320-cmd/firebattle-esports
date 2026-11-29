@@ -8,7 +8,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 object AdminPushNotifier {
-    private const val ENDPOINT = "https://firebetal.com/api/notify-admin"
+    private const val ENDPOINT = "https://firebattle-esports-k62s.vercel.app/api/notify-admin"
     private const val TIMEOUT_MS = 10_000
 
     suspend fun notifyNewDeposit(idToken: String, depositId: String) {

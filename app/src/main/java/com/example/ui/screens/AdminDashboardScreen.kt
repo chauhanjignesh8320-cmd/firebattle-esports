@@ -95,6 +95,7 @@ import com.example.R
 import com.example.data.model.AdminTab
 import com.example.data.model.AppInstall
 import com.example.data.model.AppSettings
+import com.example.data.model.CUSTOM_DOMAIN_URL
 import com.example.data.model.DEFAULT_APP_DOWNLOAD_URL
 import com.example.data.model.DepositRequest
 import com.example.data.model.LEGACY_GITHUB_PAGES_URL
@@ -1734,7 +1735,7 @@ private fun AdminSettingsCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 listOf(
-                    "firebetal.com" to DEFAULT_APP_DOWNLOAD_URL,
+                    "firebetal.com" to CUSTOM_DOMAIN_URL,
                     "Vercel" to LEGACY_VERCEL_URL,
                     "GitHub Pages" to LEGACY_GITHUB_PAGES_URL
                 ).forEach { (label, presetUrl) ->

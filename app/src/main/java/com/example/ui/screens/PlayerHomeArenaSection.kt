@@ -1005,7 +1005,7 @@ internal fun FireBetalSupportDialog(
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    val supportPortal = "https://firebetal.com"
+    val supportPortal = "https://firebattle-esports-k62s.vercel.app"
 
     AlertDialog(
         onDismissRequest = onDismiss,

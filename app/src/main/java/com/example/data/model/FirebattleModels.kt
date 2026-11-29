@@ -89,6 +89,9 @@ const val LEGACY_VERCEL_URL =
     "https://firebattle-esports-k62s.vercel.app/"
 
 const val DEFAULT_APP_DOWNLOAD_URL =
+    "https://firebattle-esports-k62s.vercel.app/"
+
+const val CUSTOM_DOMAIN_URL =
     "https://firebetal.com/"
 
 fun sanitizeReferralCode(raw: String): String =
