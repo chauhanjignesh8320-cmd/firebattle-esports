@@ -66,6 +66,7 @@ class LudoViewModel(
     val localState: StateFlow<LocalLudoState> = _localState.asStateFlow()
 
     private var botTurnJob: Job? = null
+    private var autoMoveJob: Job? = null
 
     val waitingRoomsState: StateFlow<UiState<List<LudoRoom>>> =
         repository.observeOpenWaitingRooms(currentUserId)
@@ -114,6 +115,7 @@ class LudoViewModel(
 
     fun openOnlineRoom(roomId: String) {
         botTurnJob?.cancel()
+        autoMoveJob?.cancel()
         _localState.value = LocalLudoState(mode = LudoPlayMode.LOBBY)
         _activeRoomId.value = roomId
     }
@@ -147,6 +149,7 @@ class LudoViewModel(
 
     fun startBotMatch(playerIgn: String) {
         botTurnJob?.cancel()
+        autoMoveJob?.cancel()
         _activeRoomId.value = null
         val cleanName = playerIgn.trim().ifBlank { "You" }.take(20)
         _localState.value = LocalLudoState(
@@ -166,6 +169,7 @@ class LudoViewModel(
 
     fun startPassAndPlayMatch(playerOneIgn: String, playerTwoIgn: String = "Player 2") {
         botTurnJob?.cancel()
+        autoMoveJob?.cancel()
         _activeRoomId.value = null
         val p1 = playerOneIgn.trim().ifBlank { "Player 1" }.take(20)
         val p2 = playerTwoIgn.trim().ifBlank { "Player 2" }.take(20)
@@ -186,6 +190,7 @@ class LudoViewModel(
 
     fun exitLocalMatch() {
         botTurnJob?.cancel()
+        autoMoveJob?.cancel()
         _localState.value = LocalLudoState(mode = LudoPlayMode.LOBBY)
     }
 
@@ -229,16 +234,29 @@ class LudoViewModel(
                 scheduleBotTurn()
             }
         } else {
+            val autoToken = LudoEngine.singleAutoMoveTokenIndex(activeTokens, dice)
             _localState.value = state.copy(
                 diceValue = dice,
                 awaitingMove = true,
                 consecutiveSixes = nextSixes,
-                lastAction = "$activeName rolled $dice! Tap a highlighted token."
+                lastAction = if (autoToken != null) {
+                    "$activeName rolled $dice — moving automatically..."
+                } else {
+                    "$activeName rolled $dice! Tap a highlighted token."
+                }
             )
+            if (autoToken != null) {
+                autoMoveJob?.cancel()
+                autoMoveJob = viewModelScope.launch {
+                    delay(340L)
+                    moveLocalToken(autoToken)
+                }
+            }
         }
     }
 
     fun moveLocalToken(tokenIndex: Int) {
+        autoMoveJob?.cancel()
         val state = _localState.value
         if (state.mode != LudoPlayMode.VS_BOT && state.mode != LudoPlayMode.PASS_AND_PLAY) return
         if (state.winnerSlot != null || !state.awaitingMove) return
@@ -439,7 +457,15 @@ class LudoViewModel(
             _isBusy.value = true
             try {
                 val res = repository.rollDiceOnline(roomId, callerIgn)
-                res.onFailure { err ->
+                res.onSuccess { autoToken ->
+                    if (autoToken != null) {
+                        delay(340L)
+                        val moveRes = repository.moveTokenOnline(roomId, autoToken, callerIgn)
+                        moveRes.onFailure { err ->
+                            _events.emit(err.message ?: "Failed to move token.")
+                        }
+                    }
+                }.onFailure { err ->
                     _events.emit(err.message ?: "Failed to roll dice.")
                 }
             } finally {

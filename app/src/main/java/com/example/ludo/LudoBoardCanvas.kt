@@ -793,18 +793,21 @@ fun LudoDiceControl(
     awaitingMove: Boolean,
     isBusy: Boolean,
     onRollClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    ownerSlot: Int = activeSlot
 ) {
     val haptics = LocalHapticFeedback.current
-    val accent = if (activeSlot == 0) LudoRed else LudoYellowDark
+    val isOwnersTurn = activeSlot == ownerSlot
+    val cornerFill = if (ownerSlot == 0) LudoRed else LudoYellow
+    val cornerAccent = if (ownerSlot == 0) LudoRed else LudoYellowDark
 
-    // Tumble animation whenever a real face value settles or changes
-    var displayedFace by remember { mutableIntStateOf(diceValue.coerceIn(0, 6)) }
+    // Tumble animation whenever this corner's player rolls a new face
+    var displayedFace by remember { mutableIntStateOf(if (isOwnersTurn) diceValue.coerceIn(0, 6) else 0) }
     var tumbleAngle by remember { mutableFloatStateOf(0f) }
     var tumbleScale by remember { mutableFloatStateOf(1f) }
 
-    LaunchedEffect(diceValue, awaitingMove) {
-        if (diceValue in 1..6) {
+    LaunchedEffect(isOwnersTurn, diceValue, awaitingMove) {
+        if (isOwnersTurn && diceValue in 1..6) {
             val previewFaces = listOf(
                 ((diceValue % 6) + 1),
                 (((diceValue + 2) % 6) + 1),
@@ -826,7 +829,7 @@ fun LudoDiceControl(
         }
     }
 
-    val pulseTransition = rememberInfiniteTransition(label = "dice_ready_pulse")
+    val pulseTransition = rememberInfiniteTransition(label = "dice_ready_pulse_$ownerSlot")
     val readyPulse by pulseTransition.animateFloat(
         initialValue = 1f,
         targetValue = 1.07f,
@@ -834,57 +837,81 @@ fun LudoDiceControl(
             animation = tween(durationMillis = 550, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "ready_pulse"
+        label = "ready_pulse_$ownerSlot"
     )
     val animatedSpin by animateFloatAsState(
         targetValue = tumbleAngle,
         animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
-        label = "dice_spin"
+        label = "dice_spin_$ownerSlot"
     )
     val animatedScale by animateFloatAsState(
-        targetValue = if (canRoll) readyPulse * tumbleScale else 0.96f * tumbleScale,
+        targetValue = when {
+            isOwnersTurn && canRoll -> readyPulse * tumbleScale
+            isOwnersTurn -> tumbleScale
+            else -> 0.92f
+        },
         animationSpec = spring(dampingRatio = 0.55f, stiffness = 420f),
-        label = "dice_scale"
+        label = "dice_scale_$ownerSlot"
     )
 
+    val isActiveHighlighted = isOwnersTurn && (canRoll || awaitingMove)
+    val trayBg = if (isOwnersTurn) {
+        cornerFill.copy(alpha = 0.18f)
+    } else {
+        ArenaSlateDark.copy(alpha = 0.85f)
+    }
+    val trayBorderColor = when {
+        isOwnersTurn && canRoll -> LudoGoldTrim
+        isOwnersTurn -> cornerFill
+        else -> cornerAccent.copy(alpha = 0.45f)
+    }
+
     Surface(
-        color = ArenaSlateDark,
-        shape = RoundedCornerShape(16.dp),
+        color = trayBg,
+        shape = RoundedCornerShape(14.dp),
         border = BorderStroke(
-            width = if (canRoll) 2.dp else 1.dp,
-            color = if (canRoll) LudoGoldTrim else ArenaSlateBorder
+            width = if (isActiveHighlighted) 2.dp else 1.dp,
+            color = trayBorderColor
         ),
-        shadowElevation = if (canRoll) 6.dp else 1.dp,
+        shadowElevation = if (isActiveHighlighted) 6.dp else 1.dp,
         modifier = modifier
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
         ) {
-            // Classic 3D Ivory Dice Cube
+            // Classic 3D Ivory Dice Cube positioned right next to the player's corner
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(60.dp)
+                    .size(54.dp)
                     .scale(animatedScale)
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(13.dp))
                     .background(
                         brush = Brush.verticalGradient(
-                            colors = listOf(DiceIvoryTop, DiceIvoryFace, DiceIvoryBevel)
+                            colors = if (isOwnersTurn) {
+                                listOf(DiceIvoryTop, DiceIvoryFace, DiceIvoryBevel)
+                            } else {
+                                listOf(DiceIvoryFace.copy(alpha = 0.65f), DiceIvoryBevel.copy(alpha = 0.65f))
+                            }
                         )
                     )
                     .clickable(
-                        enabled = canRoll && !isBusy,
+                        enabled = isOwnersTurn && canRoll && !isBusy,
                         role = Role.Button,
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             onRollClick()
                         }
                     )
-                    .testTag("ludo_roll_dice_button")
+                    .testTag(if (isOwnersTurn) "ludo_roll_dice_button" else "ludo_dice_slot_$ownerSlot")
                     .semantics {
-                        contentDescription = if (canRoll) "Roll Ludo dice" else "Ludo dice value $diceValue"
+                        contentDescription = when {
+                            isOwnersTurn && canRoll -> "Roll Ludo dice"
+                            isOwnersTurn && displayedFace in 1..6 -> "Ludo dice value $displayedFace"
+                            else -> "Waiting for turn"
+                        }
                     }
             ) {
                 Canvas(
@@ -893,51 +920,49 @@ fun LudoDiceControl(
                         .padding(3.dp)
                         .rotate(animatedSpin % 360f)
                 ) {
-                    // Inner beveled ivory cube border
                     drawRoundRect(
-                        color = Color.White,
+                        color = if (isOwnersTurn) Color.White else DiceIvoryFace.copy(alpha = 0.72f),
                         topLeft = Offset.Zero,
                         size = size,
                         cornerRadius = CornerRadius(size.width * 0.22f, size.width * 0.22f)
                     )
                     drawRoundRect(
-                        color = if (canRoll) accent.copy(alpha = 0.75f) else DiceIvoryBevel,
+                        color = if (isOwnersTurn && canRoll) cornerAccent else DiceIvoryBevel,
                         topLeft = Offset.Zero,
                         size = size,
                         cornerRadius = CornerRadius(size.width * 0.22f, size.width * 0.22f),
-                        style = Stroke(width = size.width * 0.055f)
+                        style = Stroke(width = size.width * 0.06f)
                     )
-                    if (displayedFace in 1..6) {
+                    if (isOwnersTurn && displayedFace in 1..6) {
                         drawClassicDicePips(displayedFace)
                     }
                 }
-                if (displayedFace !in 1..6) {
+                if (!isOwnersTurn || displayedFace !in 1..6) {
                     Text(
-                        text = "ROLL",
+                        text = if (isOwnersTurn && canRoll) "ROLL" else "WAIT",
                         style = MaterialTheme.typography.labelSmall,
-                        color = accent,
+                        color = if (isOwnersTurn) cornerAccent else DicePipDark.copy(alpha = 0.5f),
                         fontWeight = FontWeight.ExtraBold
                     )
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = when {
-                        awaitingMove -> "TAP GOTI"
-                        canRoll -> "ROLL DICE"
-                        else -> "WAIT..."
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (canRoll || awaitingMove) LudoGoldTrim else TextSecondary,
-                    fontWeight = FontWeight.ExtraBold
-                )
-                Text(
-                    text = if (diceValue in 1..6) "Rolled: $diceValue" else "Your Turn",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (canRoll || awaitingMove) TextPrimary else TextSecondary
-                )
-            }
+            Text(
+                text = when {
+                    isOwnersTurn && awaitingMove -> "TAP GOTI"
+                    isOwnersTurn && canRoll -> "ROLL DICE"
+                    isOwnersTurn -> "WAIT..."
+                    else -> if (ownerSlot == 0) "RED" else "YELLOW"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = when {
+                    isActiveHighlighted -> LudoGoldTrim
+                    isOwnersTurn -> TextPrimary
+                    else -> TextSecondary
+                },
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1
+            )
         }
     }
 }

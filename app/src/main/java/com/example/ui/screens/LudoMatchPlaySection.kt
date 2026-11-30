@@ -382,17 +382,33 @@ fun LudoMatchBoardStage(
             }
         }
 
-        // Top HUD: Yellow Player (Slot 1: Guest / Bot / Player 2)
-        LudoPlayerHudBar(
-            name = guestName,
-            colorLabel = if (isBotOpponent) "BOT • YELLOW" else "YELLOW",
-            accentColor = Color(0xFFFACC15),
-            tokens = guestTokens,
-            isActiveTurn = activeTurnSlot == 1 && winnerName == null,
-            isBot = isBotOpponent
-        )
+        // Top HUD (Top-Left Red Corner): Red's Dice Tray on Left + Red Player Info
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            LudoDiceControl(
+                ownerSlot = 0,
+                diceValue = diceValue,
+                activeSlot = activeTurnSlot,
+                canRoll = canRollNow && activeTurnSlot == 0 && winnerName == null,
+                awaitingMove = awaitingMove && activeTurnSlot == 0,
+                isBusy = isBusy,
+                onRollClick = onRollClick
+            )
+            LudoPlayerHudBar(
+                name = hostName,
+                colorLabel = "RED",
+                accentColor = Color(0xFFE52521),
+                tokens = hostTokens,
+                isActiveTurn = activeTurnSlot == 0 && winnerName == null,
+                isBot = false,
+                modifier = Modifier.weight(1f)
+            )
+        }
 
-        // 15x15 Classic Wooden Interactive Board
+        // 15x15 Classic Wooden Interactive Board (Red Top-Left, Yellow Bottom-Right)
         LudoBoardCanvas(
             hostTokens = hostTokens,
             guestTokens = guestTokens,
@@ -402,6 +418,32 @@ fun LudoMatchBoardStage(
             canInteract = canMoveTokenNow && winnerName == null && !isBusy,
             onTokenSelected = onTokenSelected
         )
+
+        // Bottom HUD (Bottom-Right Yellow Corner): Yellow Player Info + Yellow's Dice Tray on Right
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            LudoPlayerHudBar(
+                name = guestName,
+                colorLabel = if (isBotOpponent) "BOT • YELLOW" else "YELLOW",
+                accentColor = Color(0xFFFACC15),
+                tokens = guestTokens,
+                isActiveTurn = activeTurnSlot == 1 && winnerName == null,
+                isBot = isBotOpponent,
+                modifier = Modifier.weight(1f)
+            )
+            LudoDiceControl(
+                ownerSlot = 1,
+                diceValue = diceValue,
+                activeSlot = activeTurnSlot,
+                canRoll = canRollNow && activeTurnSlot == 1 && winnerName == null,
+                awaitingMove = awaitingMove && activeTurnSlot == 1,
+                isBusy = isBusy,
+                onRollClick = onRollClick
+            )
+        }
 
         // Action Status Ticker
         Surface(
@@ -440,31 +482,6 @@ fun LudoMatchBoardStage(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-        }
-
-        // Bottom HUD: Red Player (Slot 0: Host / Player 1) + Interactive 3D Dice Tray
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            LudoPlayerHudBar(
-                name = hostName,
-                colorLabel = "RED",
-                accentColor = Color(0xFFE52521),
-                tokens = hostTokens,
-                isActiveTurn = activeTurnSlot == 0 && winnerName == null,
-                isBot = false,
-                modifier = Modifier.weight(1f)
-            )
-            LudoDiceControl(
-                diceValue = diceValue,
-                activeSlot = activeTurnSlot,
-                canRoll = canRollNow && winnerName == null,
-                awaitingMove = awaitingMove,
-                isBusy = isBusy,
-                onRollClick = onRollClick
-            )
         }
 
         if (winnerName != null) {

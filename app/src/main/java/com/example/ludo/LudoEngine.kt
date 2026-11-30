@@ -137,6 +137,13 @@ object LudoEngine {
         }
     }
 
+    fun singleAutoMoveTokenIndex(tokens: List<Int>, dice: Int): Int? {
+        val valid = validTokenIndices(tokens, dice)
+        if (valid.isEmpty()) return null
+        val distinctProgresses = valid.map { tokens[it] }.distinct()
+        return if (distinctProgresses.size == 1) valid.first() else null
+    }
+
     fun applyMove(
         activeTokens: List<Int>,
         opponentTokens: List<Int>,

@@ -425,13 +425,13 @@ class LudoRepository(
         }
     }
 
-    suspend fun rollDiceOnline(roomId: String, callerIgn: String): Result<Unit> {
+    suspend fun rollDiceOnline(roomId: String, callerIgn: String): Result<Int?> {
         val path = "ludoRooms/$roomId"
         return try {
             val uid = requireUserId()
             val roomRef = db.collection("ludoRooms").document(roomId)
 
-            db.runTransaction { tx ->
+            val autoToken = db.runTransaction { tx ->
                 val snap = tx.get(roomRef)
                 val room = snap.toObject(LudoRoom::class.java) ?: throw IllegalStateException("Room not found.")
                 if (room.status != LudoRoomStatus.PLAYING.wireValue) {
@@ -460,7 +460,7 @@ class LudoRepository(
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
                     )
-                    return@runTransaction Unit
+                    return@runTransaction null
                 }
 
                 val validMoves = LudoEngine.validTokenIndices(activeTokens, dice)
@@ -476,7 +476,14 @@ class LudoRepository(
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
                     )
+                    null
                 } else {
+                    val singleAuto = LudoEngine.singleAutoMoveTokenIndex(activeTokens, dice)
+                    val actionMsg = if (singleAuto != null) {
+                        "$callerIgn rolled $dice — moving automatically..."
+                    } else {
+                        "$callerIgn rolled $dice! Tap a glowing token."
+                    }
                     tx.update(
                         roomRef,
                         mapOf(
@@ -484,14 +491,14 @@ class LudoRepository(
                             "diceValue" to dice.toLong(),
                             "awaitingMove" to true,
                             "consecutiveSixes" to nextSixes.toLong(),
-                            "lastAction" to "$callerIgn rolled $dice! Tap a glowing token.",
+                            "lastAction" to actionMsg,
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
                     )
+                    singleAuto
                 }
-                Unit
             }.await()
-            Result.success(Unit)
+            Result.success(autoToken)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
