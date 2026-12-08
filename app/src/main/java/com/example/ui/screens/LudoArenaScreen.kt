@@ -52,6 +52,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ads.UnityAdsController
+import com.example.ads.UnityBannerAdSlot
+import com.example.data.model.AppSettings
 import com.example.data.model.LudoPlayMode
 import com.example.data.model.LudoRoom
 import com.example.data.model.LudoRoomStatus
@@ -83,6 +86,7 @@ import com.example.ui.viewmodel.LudoViewModel
 fun LudoArenaScreen(
     ludoViewModel: LudoViewModel,
     profile: UserProfile,
+    settings: AppSettings = AppSettings(),
     liveLudoMatches: List<TournamentMatch>,
     completedLudoMatches: List<TournamentMatch>,
     joinedIds: Set<String>,
@@ -242,49 +246,58 @@ fun LudoArenaScreen(
             }
         }
 
-        when {
-            isLocalActive -> {
-                val winnerName = when (localState.winnerSlot) {
-                    0 -> localState.hostName
-                    1 -> localState.guestName
-                    else -> null
-                }
-                val isHumanTurn = if (localState.mode == LudoPlayMode.VS_BOT) {
-                    localState.turnSlot == 0
-                } else {
-                    true
-                }
-                LudoMatchBoardStage(
-                    modeBadge = if (localState.mode == LudoPlayMode.VS_BOT) "PRACTICE BOT" else "2P PASS & PLAY",
-                    hostName = localState.hostName,
-                    guestName = localState.guestName,
-                    isBotOpponent = localState.mode == LudoPlayMode.VS_BOT,
-                    hostTokens = localState.hostTokens,
-                    guestTokens = localState.guestTokens,
-                    activeTurnSlot = localState.turnSlot,
-                    diceValue = localState.diceValue,
-                    awaitingMove = localState.awaitingMove,
-                    canRollNow = isHumanTurn && !localState.awaitingMove && winnerName == null,
-                    canMoveTokenNow = isHumanTurn && localState.awaitingMove && winnerName == null,
-                    isBusy = false,
-                    lastAction = localState.lastAction,
-                    prizePool = 0L,
-                    winnerName = winnerName,
-                    isOnlineMatch = false,
-                    didLocalUserWin = winnerName != null && (localState.mode == LudoPlayMode.PASS_AND_PLAY || localState.winnerSlot == 0),
-                    onRollClick = { ludoViewModel.rollLocalDice() },
-                    onTokenSelected = { idx -> ludoViewModel.moveLocalToken(idx) },
-                    onForfeitOrExit = { ludoViewModel.exitLocalMatch() },
-                    onPlayAgainLocal = {
-                        if (localState.mode == LudoPlayMode.VS_BOT) {
-                            ludoViewModel.startBotMatch(profile.ign)
-                        } else {
-                            ludoViewModel.startPassAndPlayMatch(localState.hostName, localState.guestName)
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            when {
+                isLocalActive -> {
+                    val winnerName = when (localState.winnerSlot) {
+                        0 -> localState.hostName
+                        1 -> localState.guestName
+                        else -> null
+                    }
+                    val isHumanTurn = if (localState.mode == LudoPlayMode.VS_BOT) {
+                        localState.turnSlot == 0
+                    } else {
+                        true
+                    }
+                    LudoMatchBoardStage(
+                        modeBadge = if (localState.mode == LudoPlayMode.VS_BOT) "PRACTICE BOT" else "2P PASS & PLAY",
+                        hostName = localState.hostName,
+                        guestName = localState.guestName,
+                        isBotOpponent = localState.mode == LudoPlayMode.VS_BOT,
+                        hostTokens = localState.hostTokens,
+                        guestTokens = localState.guestTokens,
+                        activeTurnSlot = localState.turnSlot,
+                        diceValue = localState.diceValue,
+                        awaitingMove = localState.awaitingMove,
+                        canRollNow = isHumanTurn && !localState.awaitingMove && winnerName == null,
+                        canMoveTokenNow = isHumanTurn && localState.awaitingMove && winnerName == null,
+                        isBusy = false,
+                        lastAction = localState.lastAction,
+                        prizePool = 0L,
+                        winnerName = winnerName,
+                        isOnlineMatch = false,
+                        didLocalUserWin = winnerName != null && (localState.mode == LudoPlayMode.PASS_AND_PLAY || localState.winnerSlot == 0),
+                        onRollClick = { ludoViewModel.rollLocalDice() },
+                        onTokenSelected = { idx -> ludoViewModel.moveLocalToken(idx) },
+                        onForfeitOrExit = { ludoViewModel.exitLocalMatch() },
+                        onPlayAgainLocal = {
+                            UnityAdsController.maybeShowInterstitial(context, settings)
+                            if (localState.mode == LudoPlayMode.VS_BOT) {
+                                ludoViewModel.startBotMatch(profile.ign)
+                            } else {
+                                ludoViewModel.startPassAndPlayMatch(localState.hostName, localState.guestName)
+                            }
+                        },
+                        onReturnLobby = {
+                            ludoViewModel.exitLocalMatch()
+                            UnityAdsController.maybeShowInterstitial(context, settings)
                         }
-                    },
-                    onReturnLobby = { ludoViewModel.exitLocalMatch() }
-                )
-            }
+                    )
+                }
 
             isOnlineActive -> {
                 when (val roomState = activeRoomState) {
@@ -381,7 +394,10 @@ fun LudoArenaScreen(
                                         },
                                         onForfeitOrExit = { ludoViewModel.forfeitOnlineRoom() },
                                         onPlayAgainLocal = null,
-                                        onReturnLobby = { ludoViewModel.closeActiveRoom() }
+                                        onReturnLobby = {
+                                            ludoViewModel.closeActiveRoom()
+                                            UnityAdsController.maybeShowInterstitial(context, settings)
+                                        }
                                     )
                                 }
                             }
@@ -447,6 +463,11 @@ fun LudoArenaScreen(
                 onOpenLudoBoard = onOpenLudoBoard,
                 onOpenBoardHub = { showBoardHub = true }
             )
+            }
+        }
+
+        if (!isLocalActive && !isOnlineActive) {
+            UnityBannerAdSlot(settings = settings)
         }
     }
 }

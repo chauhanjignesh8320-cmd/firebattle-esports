@@ -70,6 +70,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -1628,6 +1630,21 @@ private fun AdminSettingsCard(
     var depositOfferLabel by rememberSaveable(initialSettings.depositOfferLabel) {
         mutableStateOf(initialSettings.depositOfferLabel)
     }
+    var adsEnabled by rememberSaveable(initialSettings.adsEnabled) {
+        mutableStateOf(initialSettings.adsEnabled)
+    }
+    var adsTestMode by rememberSaveable(initialSettings.adsTestMode) {
+        mutableStateOf(initialSettings.adsTestMode)
+    }
+    var unityGameId by rememberSaveable(initialSettings.unityGameId) {
+        mutableStateOf(initialSettings.unityGameId)
+    }
+    var unityBannerPlacementId by rememberSaveable(initialSettings.unityBannerPlacementId) {
+        mutableStateOf(initialSettings.unityBannerPlacementId.ifBlank { "Banner_Android" })
+    }
+    var unityInterstitialPlacementId by rememberSaveable(initialSettings.unityInterstitialPlacementId) {
+        mutableStateOf(initialSettings.unityInterstitialPlacementId.ifBlank { "Interstitial_Android" })
+    }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = EmeraldWin,
@@ -1898,6 +1915,117 @@ private fun AdminSettingsCard(
                 }
             }
 
+            Text(
+                text = "Unity Ads Revenue (100% Admin Payout)",
+                style = MaterialTheme.typography.titleMedium,
+                color = EmeraldWin,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+            Surface(
+                color = ArenaSlateSurface,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, if (adsEnabled) EmeraldWin.copy(alpha = 0.6f) else ArenaSlateBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Show Unity Ads in App",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Shows Banner & Interstitial ads to players; 100% of ad revenue goes to your Unity Ads account.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = adsEnabled,
+                            onCheckedChange = { adsEnabled = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = ArenaObsidian,
+                                checkedTrackColor = EmeraldWin
+                            ),
+                            modifier = Modifier.testTag("settings_ads_enabled_switch")
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Test Mode (Keep OFF when live)",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Enable while testing so Unity shows test ads safely.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = adsTestMode,
+                            onCheckedChange = { adsTestMode = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = ArenaObsidian,
+                                checkedTrackColor = CoinGold
+                            ),
+                            modifier = Modifier.testTag("settings_ads_test_mode_switch")
+                        )
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = unityGameId,
+                onValueChange = { ch -> unityGameId = ch.filter { it.isLetterOrDigit() || it == '_' || it == '-' }.take(32) },
+                label = { Text("Unity Android Game ID (from dashboard.unity3d.com)") },
+                placeholder = { Text("e.g. 5721940", color = TextMuted) },
+                singleLine = true,
+                colors = fieldColors,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_unity_game_id_input")
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = unityBannerPlacementId,
+                    onValueChange = { unityBannerPlacementId = it.take(60) },
+                    label = { Text("Banner ID") },
+                    singleLine = true,
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("settings_unity_banner_id_input")
+                )
+                OutlinedTextField(
+                    value = unityInterstitialPlacementId,
+                    onValueChange = { unityInterstitialPlacementId = it.take(60) },
+                    label = { Text("Interstitial ID") },
+                    singleLine = true,
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("settings_unity_interstitial_id_input")
+                )
+            }
+
             Button(
                 onClick = {
                     onSave(
@@ -1914,7 +2042,12 @@ private fun AdminSettingsCard(
                             sponsorUrl = sponsorUrl,
                             depositBonusPercentText = depositBonusPercent,
                             depositOfferMinAmountText = depositOfferMinAmount,
-                            depositOfferLabel = depositOfferLabel
+                            depositOfferLabel = depositOfferLabel,
+                            adsEnabled = adsEnabled,
+                            adsTestMode = adsTestMode,
+                            unityGameId = unityGameId,
+                            unityBannerPlacementId = unityBannerPlacementId,
+                            unityInterstitialPlacementId = unityInterstitialPlacementId
                         )
                     )
                 },

@@ -53,7 +53,12 @@ data class AdminSettingsDraft(
     val sponsorUrl: String,
     val depositBonusPercentText: String = "0",
     val depositOfferMinAmountText: String = "0",
-    val depositOfferLabel: String = ""
+    val depositOfferLabel: String = "",
+    val adsEnabled: Boolean = false,
+    val adsTestMode: Boolean = false,
+    val unityGameId: String = "",
+    val unityBannerPlacementId: String = "Banner_Android",
+    val unityInterstitialPlacementId: String = "Interstitial_Android"
 )
 
 class AdminViewModel(
@@ -393,7 +398,12 @@ class AdminViewModel(
                 sponsorUrl = draft.sponsorUrl,
                 depositBonusPercent = offerPercent,
                 depositOfferMinAmount = offerMinAmount,
-                depositOfferLabel = draft.depositOfferLabel
+                depositOfferLabel = draft.depositOfferLabel,
+                adsEnabled = draft.adsEnabled,
+                adsTestMode = draft.adsTestMode,
+                unityGameId = draft.unityGameId,
+                unityBannerPlacementId = draft.unityBannerPlacementId,
+                unityInterstitialPlacementId = draft.unityInterstitialPlacementId
             )
         }
     }

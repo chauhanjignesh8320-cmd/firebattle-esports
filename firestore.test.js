@@ -2197,6 +2197,56 @@ test("Tournament-linked In-App Ludo Boards enforce exact slot pairing and block 
   );
 });
 
+test("Admin can configure Unity Ads settings; non-admin and invalid game IDs are rejected", async () => {
+  const adminDb = adminContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@test.com", email_verified: true }).firestore();
+
+  // Admin creates settings with valid Unity Ads Game ID & BP_* placement IDs
+  await assertSucceeds(
+    adminDb.collection("settings").doc("app").set({
+      upiId: "firebattle@upi",
+      upiName: "Firebattle Esports",
+      adminPhone: "9876543210",
+      referralBonus: 10,
+      appDownloadUrl: "https://firebattle-esports-k62s.vercel.app/Firebattle.apk",
+      withdrawalFeePercent: 5,
+      minWithdrawal: 50,
+      sponsorTitle: "",
+      sponsorSubtitle: "",
+      sponsorUrl: "",
+      depositBonusPercent: 0,
+      depositOfferMinAmount: 0,
+      depositOfferLabel: "",
+      adsEnabled: true,
+      adsTestMode: true,
+      unityGameId: "800495828",
+      unityBannerPlacementId: "BP_Banner_Android",
+      unityInterstitialPlacementId: "BP_Interstitial_Android",
+      updatedAt: pastDate(5000),
+    })
+  );
+
+  // Invalid Unity Game ID (special chars/too short) is rejected
+  await assertFails(
+    adminDb.collection("settings").doc("app").update({
+      unityGameId: "bad id!",
+      updatedAt: pastDate(4000),
+    })
+  );
+
+  // Non-admin cannot modify settings/app
+  await assertFails(
+    aliceDb.collection("settings").doc("app").update({
+      adsEnabled: false,
+      unityGameId: "1234567",
+      updatedAt: pastDate(3000),
+    })
+  );
+
+  // Signed-in player can read settings/app
+  await assertSucceeds(aliceDb.collection("settings").doc("app").get());
+});
+
 
 
 

@@ -99,6 +99,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.ads.UnityAdsController
+import com.example.ads.UnityBannerAdSlot
 import com.example.data.model.AppSettings
 import com.example.data.model.DepositRequest
 import com.example.data.model.GameTitle
@@ -356,6 +358,16 @@ fun PlayerDashboardScreen(
         }
     }
 
+    val activeSettings = (settingsState as? UiState.Success)?.data ?: AppSettings()
+    LaunchedEffect(
+        activeSettings.adsEnabled,
+        activeSettings.unityGameId,
+        activeSettings.adsTestMode,
+        activeSettings.unityInterstitialPlacementId
+    ) {
+        UnityAdsController.syncAndPreload(context, activeSettings)
+    }
+
     LaunchedEffect(alertsDialogTrigger) {
         if (alertsDialogTrigger > 0) {
             showAlertsDialog = true
@@ -377,6 +389,7 @@ fun PlayerDashboardScreen(
         LudoArenaScreen(
             ludoViewModel = ludoViewModel,
             profile = profile,
+            settings = activeSettings,
             liveLudoMatches = liveAllMatches.filter { it.game == GameTitle.LUDO.label },
             completedLudoMatches = completedAllMatches.filter { it.game == GameTitle.LUDO.label },
             joinedIds = joinedIds,
@@ -430,49 +443,57 @@ fun PlayerDashboardScreen(
                     }
                 }
 
-                Box(
+                Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight(),
-                    contentAlignment = Alignment.TopCenter
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    PlayerTabContent(
-                        selectedTab = selectedTab,
-                        profile = profile,
-                        settingsState = settingsState,
-                        matchesState = matchesState,
-                        completedMatchesState = completedMatchesState,
-                        joinedMatchIdsState = joinedMatchIdsState,
-                        myRegistrationsListState = myRegistrationsListState,
-                        depositsState = depositsState,
-                        withdrawalsState = withdrawalsState,
-                        referralsState = referralsState,
-                        activeLudoBoards = activeLudoBoards,
-                        ludoBoardByMatchId = ludoBoardByMatchId,
-                        initialReferralCode = initialReferralCode,
-                        referralDeepLinkTrigger = referralDeepLinkTrigger,
-                        isBusy = isBusy,
-                        onSelectTab = onSelectTab,
-                        onOpenLudo = { fmt ->
-                            ludoInitialFormat = fmt
-                            onSetShowLudoArena(true)
-                        },
-                        onOpenLudoBoard = openActiveLudoBoardAction,
-                        onEditProfile = { showEditProfileDialog = true },
-                        onRequestJoin = { pendingJoinMatch = it },
-                        onInspectMatch = { inspectedMatch = it },
-                        onPlayLudoMatch = playLudoBoardAction,
-                        onSubmitDeposit = onSubmitDeposit,
-                        onStartPhonePeCheckout = onStartPhonePeCheckout,
-                        onVerifyPhonePeOrder = onVerifyPhonePeOrder,
-                        onSubmitWithdrawal = onSubmitWithdrawal,
-                        onApplyReferralCode = onApplyReferralCode,
-                        onUpdateProfile = onUpdateProfile,
-                        onOpenAlerts = { showAlertsDialog = true },
-                        onCopyFeedback = onCopyFeedback,
-                        onLogout = onLogout,
-                        modifier = Modifier.widthIn(max = 840.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        PlayerTabContent(
+                            selectedTab = selectedTab,
+                            profile = profile,
+                            settingsState = settingsState,
+                            matchesState = matchesState,
+                            completedMatchesState = completedMatchesState,
+                            joinedMatchIdsState = joinedMatchIdsState,
+                            myRegistrationsListState = myRegistrationsListState,
+                            depositsState = depositsState,
+                            withdrawalsState = withdrawalsState,
+                            referralsState = referralsState,
+                            activeLudoBoards = activeLudoBoards,
+                            ludoBoardByMatchId = ludoBoardByMatchId,
+                            initialReferralCode = initialReferralCode,
+                            referralDeepLinkTrigger = referralDeepLinkTrigger,
+                            isBusy = isBusy,
+                            onSelectTab = onSelectTab,
+                            onOpenLudo = { fmt ->
+                                ludoInitialFormat = fmt
+                                onSetShowLudoArena(true)
+                            },
+                            onOpenLudoBoard = openActiveLudoBoardAction,
+                            onEditProfile = { showEditProfileDialog = true },
+                            onRequestJoin = { pendingJoinMatch = it },
+                            onInspectMatch = { inspectedMatch = it },
+                            onPlayLudoMatch = playLudoBoardAction,
+                            onSubmitDeposit = onSubmitDeposit,
+                            onStartPhonePeCheckout = onStartPhonePeCheckout,
+                            onVerifyPhonePeOrder = onVerifyPhonePeOrder,
+                            onSubmitWithdrawal = onSubmitWithdrawal,
+                            onApplyReferralCode = onApplyReferralCode,
+                            onUpdateProfile = onUpdateProfile,
+                            onOpenAlerts = { showAlertsDialog = true },
+                            onCopyFeedback = onCopyFeedback,
+                            onLogout = onLogout,
+                            modifier = Modifier.widthIn(max = 840.dp)
+                        )
+                    }
+                    UnityBannerAdSlot(settings = activeSettings)
                 }
             }
         } else {
@@ -480,33 +501,36 @@ fun PlayerDashboardScreen(
                 containerColor = ArenaHeaderNavy,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 bottomBar = {
-                    NavigationBar(
-                        containerColor = ArenaHeaderNavy,
-                        windowInsets = WindowInsets.navigationBars
-                    ) {
-                        PlayerTab.entries.forEach { tab ->
-                            val selected = selectedTab == tab
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { onSelectTab(tab) },
-                                icon = { PlayerTabIcon(tab, selected) },
-                                label = {
-                                    Text(
-                                        text = playerTabLabel(tab),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
-                                },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = TextPrimary,
-                                    selectedTextColor = TextPrimary,
-                                    indicatorColor = BlazeOrange.copy(alpha = 0.22f),
-                                    unselectedIconColor = TextSecondary,
-                                    unselectedTextColor = TextSecondary
-                                ),
-                                modifier = Modifier.testTag("player_tab_${tab.name.lowercase()}")
-                            )
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        UnityBannerAdSlot(settings = activeSettings)
+                        NavigationBar(
+                            containerColor = ArenaHeaderNavy,
+                            windowInsets = WindowInsets.navigationBars
+                        ) {
+                            PlayerTab.entries.forEach { tab ->
+                                val selected = selectedTab == tab
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { onSelectTab(tab) },
+                                    icon = { PlayerTabIcon(tab, selected) },
+                                    label = {
+                                        Text(
+                                            text = playerTabLabel(tab),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = TextPrimary,
+                                        selectedTextColor = TextPrimary,
+                                        indicatorColor = BlazeOrange.copy(alpha = 0.22f),
+                                        unselectedIconColor = TextSecondary,
+                                        unselectedTextColor = TextSecondary
+                                    ),
+                                    modifier = Modifier.testTag("player_tab_${tab.name.lowercase()}")
+                                )
+                            }
                         }
                     }
                 }
@@ -647,6 +671,7 @@ fun PlayerDashboardScreen(
                 } else {
                     onJoinMatch(activeJoinMatch, slotNumber, customIgn)
                     pendingJoinMatch = null
+                    UnityAdsController.maybeShowInterstitial(dialogContext, activeSettings)
                 }
             }
         )

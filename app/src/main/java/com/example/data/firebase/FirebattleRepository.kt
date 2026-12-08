@@ -799,6 +799,11 @@ class FirebattleRepository(
                         "depositBonusPercent" to 0L,
                         "depositOfferMinAmount" to 0L,
                         "depositOfferLabel" to "",
+                        "adsEnabled" to false,
+                        "adsTestMode" to false,
+                        "unityGameId" to "",
+                        "unityBannerPlacementId" to "Banner_Android",
+                        "unityInterstitialPlacementId" to "Interstitial_Android",
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
@@ -1241,7 +1246,12 @@ class FirebattleRepository(
         sponsorUrl: String = "",
         depositBonusPercent: Long = 0L,
         depositOfferMinAmount: Long = 0L,
-        depositOfferLabel: String = ""
+        depositOfferLabel: String = "",
+        adsEnabled: Boolean = false,
+        adsTestMode: Boolean = false,
+        unityGameId: String = "",
+        unityBannerPlacementId: String = "Banner_Android",
+        unityInterstitialPlacementId: String = "Interstitial_Android"
     ): Result<Unit> {
         val cleanUpiId = upiId.trim()
         val cleanUpiName = upiName.trim()
@@ -1251,6 +1261,9 @@ class FirebattleRepository(
         val cleanSponsorSubtitle = sponsorSubtitle.trim()
         val cleanSponsorUrl = sponsorUrl.trim()
         val cleanOfferLabel = depositOfferLabel.trim()
+        val cleanUnityGameId = unityGameId.trim()
+        val cleanBannerId = unityBannerPlacementId.trim().ifBlank { "Banner_Android" }
+        val cleanInterstitialId = unityInterstitialPlacementId.trim().ifBlank { "Interstitial_Android" }
         val path = "settings/app"
         return try {
             requireUserId()
@@ -1278,6 +1291,18 @@ class FirebattleRepository(
             require(depositBonusPercent in 0L..100L) { "Add Money offer bonus must be between 0% and 100%." }
             require(depositOfferMinAmount in 0L..100_000L) { "Minimum deposit for offer must be ₹0 to ₹1,00,000." }
             require(cleanOfferLabel.length <= 80) { "Offer banner text max 80 characters." }
+            require(
+                cleanUnityGameId.isEmpty() ||
+                    Regex("^[A-Za-z0-9_-]{4,32}$").matches(cleanUnityGameId)
+            ) {
+                "Unity Game ID must be 4–32 letters or digits (from Unity Ads Dashboard)."
+            }
+            require(!adsEnabled || cleanUnityGameId.isNotEmpty()) {
+                "Enter your Unity Game ID before enabling Unity Ads."
+            }
+            require(cleanBannerId.length <= 60 && cleanInterstitialId.length <= 60) {
+                "Placement IDs must be at most 60 characters."
+            }
 
             db.collection("settings").document("app").set(
                 mapOf(
@@ -1294,6 +1319,11 @@ class FirebattleRepository(
                     "depositBonusPercent" to depositBonusPercent,
                     "depositOfferMinAmount" to depositOfferMinAmount,
                     "depositOfferLabel" to cleanOfferLabel,
+                    "adsEnabled" to adsEnabled,
+                    "adsTestMode" to adsTestMode,
+                    "unityGameId" to cleanUnityGameId,
+                    "unityBannerPlacementId" to cleanBannerId,
+                    "unityInterstitialPlacementId" to cleanInterstitialId,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()

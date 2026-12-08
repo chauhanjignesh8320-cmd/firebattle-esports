@@ -142,6 +142,11 @@ data class AppSettings(
     val depositBonusPercent: Long = 0L,
     val depositOfferMinAmount: Long = 0L,
     val depositOfferLabel: String = "",
+    val adsEnabled: Boolean = false,
+    val adsTestMode: Boolean = false,
+    val unityGameId: String = "",
+    val unityBannerPlacementId: String = "Banner_Android",
+    val unityInterstitialPlacementId: String = "Interstitial_Android",
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     val hasActiveDepositOffer: Boolean
