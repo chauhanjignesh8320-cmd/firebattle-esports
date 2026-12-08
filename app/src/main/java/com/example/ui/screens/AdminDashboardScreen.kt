@@ -93,7 +93,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import android.widget.Toast
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.ads.UnityAdsController
 import com.example.data.model.AdminTab
 import com.example.data.model.AppInstall
 import com.example.data.model.AppSettings
@@ -2024,6 +2026,69 @@ private fun AdminSettingsCard(
                         .weight(1f)
                         .testTag("settings_unity_interstitial_id_input")
                 )
+            }
+            if (adsEnabled && unityGameId.trim().isNotEmpty()) {
+                val adminCtx = LocalContext.current
+                val videoAdStatus by UnityAdsController.interstitialStatus.collectAsStateWithLifecycle()
+                val previewSettings = remember(
+                    adsEnabled,
+                    adsTestMode,
+                    unityGameId,
+                    unityBannerPlacementId,
+                    unityInterstitialPlacementId
+                ) {
+                    initialSettings.copy(
+                        adsEnabled = true,
+                        adsTestMode = adsTestMode,
+                        unityGameId = unityGameId.trim(),
+                        unityBannerPlacementId = unityBannerPlacementId.trim().ifBlank { "Banner_Android" },
+                        unityInterstitialPlacementId = unityInterstitialPlacementId.trim().ifBlank { "Interstitial_Android" }
+                    )
+                }
+                LaunchedEffect(previewSettings.unityGameId, previewSettings.adsTestMode, previewSettings.unityInterstitialPlacementId) {
+                    UnityAdsController.syncAndPreload(adminCtx, previewSettings)
+                }
+                Surface(
+                    color = ArenaSlateSurface,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, ArenaSlateBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = "Video Ad Status",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary
+                            )
+                            Text(
+                                text = videoAdStatus,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { UnityAdsController.showInterstitialNow(adminCtx, previewSettings) },
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, EmeraldWin),
+                            modifier = Modifier.testTag("settings_test_video_ad_button")
+                        ) {
+                            Text(
+                                text = "Test Video Ad",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = EmeraldWin,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
             }
 
             Button(

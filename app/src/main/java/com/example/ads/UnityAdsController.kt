@@ -66,6 +66,9 @@ object UnityAdsController {
     private val _initError = MutableStateFlow<String?>(null)
     val initError: StateFlow<String?> = _initError.asStateFlow()
 
+    private val _interstitialStatus = MutableStateFlow("Not loaded yet")
+    val interstitialStatus: StateFlow<String> = _interstitialStatus.asStateFlow()
+
     fun syncAndPreload(context: Context, settings: AppSettings) {
         val gameId = settings.unityGameId.trim()
         if (!settings.adsEnabled || gameId.isBlank()) return
@@ -92,6 +95,7 @@ object UnityAdsController {
         isInitializing = true
         _sdkReady.value = false
         _initError.value = null
+        _interstitialStatus.value = "Initializing Unity SDK..."
         loadedInterstitialPlacement = null
 
         UnityAds.initialize(
@@ -103,6 +107,7 @@ object UnityAdsController {
                     isInitializing = false
                     _sdkReady.value = true
                     _initError.value = null
+                    _interstitialStatus.value = "SDK Ready — loading video ad..."
                     preloadInterstitial(settings.unityInterstitialPlacementId)
                 }
 
@@ -112,19 +117,29 @@ object UnityAdsController {
                 ) {
                     isInitializing = false
                     _sdkReady.value = false
-                    _initError.value = message ?: error?.name ?: "Initialization failed"
+                    val errText = message ?: error?.name ?: "Initialization failed"
+                    _initError.value = errText
+                    _interstitialStatus.value = "SDK Init Failed: $errText"
                     Log.w(TAG, "Unity Ads init failed: $error - $message")
                 }
             }
         )
     }
 
-    private fun preloadInterstitial(rawPlacementId: String) {
+    private fun preloadInterstitial(
+        rawPlacementId: String,
+        onLoadedCallback: (() -> Unit)? = null
+    ) {
         val placementId = rawPlacementId.trim().ifBlank { "Interstitial_Android" }
-        if (!UnityAds.isInitialized || isLoadingInterstitial || loadedInterstitialPlacement == placementId) {
+        if (!UnityAds.isInitialized) return
+        if (loadedInterstitialPlacement == placementId) {
+            _interstitialStatus.value = "Video Ad Ready ($placementId)"
+            onLoadedCallback?.invoke()
             return
         }
+        if (isLoadingInterstitial) return
         isLoadingInterstitial = true
+        _interstitialStatus.value = "Loading video ad ($placementId)..."
         UnityAds.load(
             placementId,
             UnityAdsLoadOptions(),
@@ -132,6 +147,8 @@ object UnityAdsController {
                 override fun onUnityAdsAdLoaded(placementIdLoaded: String?) {
                     isLoadingInterstitial = false
                     loadedInterstitialPlacement = placementIdLoaded ?: placementId
+                    _interstitialStatus.value = "Video Ad Ready ($placementId)"
+                    onLoadedCallback?.invoke()
                 }
 
                 override fun onUnityAdsFailedToLoad(
@@ -141,10 +158,40 @@ object UnityAdsController {
                 ) {
                     isLoadingInterstitial = false
                     loadedInterstitialPlacement = null
+                    val errText = message?.takeIf { it.isNotBlank() } ?: error?.name ?: "No fill"
+                    _interstitialStatus.value = "Video ($placementId): $errText"
                     Log.w(TAG, "Interstitial preload failed ($placementIdFailed): $error - $message")
                 }
             }
         )
+    }
+
+    fun showInterstitialNow(context: Context, settings: AppSettings) {
+        val gameId = settings.unityGameId.trim()
+        if (gameId.isBlank()) {
+            _interstitialStatus.value = "Enter Unity Android Game ID first."
+            return
+        }
+        val activity = context.findActivity()
+        if (activity == null) {
+            _interstitialStatus.value = "Activity unavailable."
+            return
+        }
+        val placementId = settings.unityInterstitialPlacementId.trim().ifBlank { "Interstitial_Android" }
+        val activeSettings = settings.copy(adsEnabled = true)
+        syncAndPreload(context, activeSettings)
+        if (!UnityAds.isInitialized) {
+            _interstitialStatus.value = _initError.value?.let { "SDK Init: $it" }
+                ?: "Initializing Unity SDK — tap again in 2s..."
+            return
+        }
+        if (loadedInterstitialPlacement == placementId) {
+            launchInterstitial(activity, placementId)
+        } else {
+            preloadInterstitial(placementId) {
+                launchInterstitial(activity, placementId)
+            }
+        }
     }
 
     fun maybeShowInterstitial(context: Context, settings: AppSettings) {
@@ -164,8 +211,11 @@ object UnityAdsController {
         }
 
         lastInterstitialShownAtMs = now
-        loadedInterstitialPlacement = null
+        launchInterstitial(activity, placementId)
+    }
 
+    private fun launchInterstitial(activity: Activity, placementId: String) {
+        loadedInterstitialPlacement = null
         UnityAds.show(
             activity,
             placementId,
@@ -176,16 +226,23 @@ object UnityAdsController {
                     error: UnityAds.UnityAdsShowError?,
                     message: String?
                 ) {
+                    val errText = message?.takeIf { it.isNotBlank() } ?: error?.name ?: "Show failed"
+                    _interstitialStatus.value = "Show failed ($placementId): $errText"
                     Log.w(TAG, "Interstitial show failed: $error - $message")
                     preloadInterstitial(placementId)
                 }
 
-                override fun onUnityAdsShowStart(id: String?) = Unit
+                override fun onUnityAdsShowStart(id: String?) {
+                    _interstitialStatus.value = "Video ad played ($placementId) ✓"
+                }
+
                 override fun onUnityAdsShowClick(id: String?) = Unit
+
                 override fun onUnityAdsShowComplete(
                     id: String?,
                     state: UnityAds.UnityAdsShowCompletionState?
                 ) {
+                    _interstitialStatus.value = "Video ad completed ($placementId) ✓"
                     preloadInterstitial(placementId)
                 }
             }
