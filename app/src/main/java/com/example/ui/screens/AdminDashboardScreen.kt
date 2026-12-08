@@ -1994,8 +1994,8 @@ private fun AdminSettingsCard(
             OutlinedTextField(
                 value = unityGameId,
                 onValueChange = { ch -> unityGameId = ch.filter { it.isLetterOrDigit() || it == '_' || it == '-' }.take(32) },
-                label = { Text("Unity Android Game ID (from dashboard.unity3d.com)") },
-                placeholder = { Text("e.g. 5721940", color = TextMuted) },
+                label = { Text("Unity Game ID or LevelPlay App Key") },
+                placeholder = { Text("e.g. LevelPlay App Key or 5721940", color = TextMuted) },
                 singleLine = true,
                 colors = fieldColors,
                 shape = RoundedCornerShape(12.dp),
@@ -2007,7 +2007,7 @@ private fun AdminSettingsCard(
                 OutlinedTextField(
                     value = unityBannerPlacementId,
                     onValueChange = { unityBannerPlacementId = it.take(60) },
-                    label = { Text("Banner ID") },
+                    label = { Text("Banner ID / Ad Unit") },
                     singleLine = true,
                     colors = fieldColors,
                     shape = RoundedCornerShape(12.dp),
@@ -2018,7 +2018,7 @@ private fun AdminSettingsCard(
                 OutlinedTextField(
                     value = unityInterstitialPlacementId,
                     onValueChange = { unityInterstitialPlacementId = it.take(60) },
-                    label = { Text("Interstitial ID") },
+                    label = { Text("Interstitial ID / Ad Unit") },
                     singleLine = true,
                     colors = fieldColors,
                     shape = RoundedCornerShape(12.dp),
