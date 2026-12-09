@@ -1695,6 +1695,15 @@ private fun AdminSettingsCard(
     var unityInterstitialPlacementId by rememberSaveable(initialSettings.unityInterstitialPlacementId) {
         mutableStateOf(initialSettings.unityInterstitialPlacementId.ifBlank { "Interstitial_Android" })
     }
+    var unityRewardedPlacementId by rememberSaveable(initialSettings.unityRewardedPlacementId) {
+        mutableStateOf(initialSettings.unityRewardedPlacementId.ifBlank { "Rewarded_Android" })
+    }
+    var adRewardAmount by rememberSaveable(initialSettings.adRewardAmount) {
+        mutableStateOf(initialSettings.adRewardAmount.toString())
+    }
+    var dailyAdLimit by rememberSaveable(initialSettings.dailyAdLimit) {
+        mutableStateOf(initialSettings.dailyAdLimit.toString())
+    }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = EmeraldWin,
@@ -2075,25 +2084,93 @@ private fun AdminSettingsCard(
                         .testTag("settings_unity_interstitial_id_input")
                 )
             }
+            OutlinedTextField(
+                value = unityRewardedPlacementId,
+                onValueChange = { unityRewardedPlacementId = it.take(60) },
+                label = { Text("Rewarded Video ID / Ad Unit (Watch & Earn)") },
+                placeholder = { Text("Rewarded_Android", color = TextMuted) },
+                singleLine = true,
+                colors = fieldColors,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_unity_rewarded_id_input")
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = adRewardAmount,
+                    onValueChange = { adRewardAmount = it.filter { ch -> ch.isDigit() }.take(2) },
+                    label = { Text("Reward / Ad (₹0-10)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("settings_ad_reward_amount_input")
+                )
+                OutlinedTextField(
+                    value = dailyAdLimit,
+                    onValueChange = { dailyAdLimit = it.filter { ch -> ch.isDigit() }.take(2) },
+                    label = { Text("Daily Limit (0-20)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("settings_daily_ad_limit_input")
+                )
+            }
+            val previewAdReward = (adRewardAmount.toLongOrNull() ?: 0L).coerceIn(0L, 10L)
+            val previewDailyAds = (dailyAdLimit.toLongOrNull() ?: 0L).coerceIn(0L, 20L)
+            if (adsEnabled && previewAdReward > 0L && previewDailyAds > 0L) {
+                Surface(
+                    color = CoinGold.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, CoinGold.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Watch & Earn: $previewDailyAds ads/day × ₹$previewAdReward = ₹${previewDailyAds * previewAdReward}/day Bonus (Used for Ludo & Matches only)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CoinGold,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            }
             if (adsEnabled && unityGameId.trim().isNotEmpty()) {
                 val adminCtx = LocalContext.current
                 val videoAdStatus by UnityAdsController.interstitialStatus.collectAsStateWithLifecycle()
+                val rewardedAdStatus by UnityAdsController.rewardedStatus.collectAsStateWithLifecycle()
                 val previewSettings = remember(
                     adsEnabled,
                     adsTestMode,
                     unityGameId,
                     unityBannerPlacementId,
-                    unityInterstitialPlacementId
+                    unityInterstitialPlacementId,
+                    unityRewardedPlacementId,
+                    previewAdReward,
+                    previewDailyAds
                 ) {
                     initialSettings.copy(
                         adsEnabled = true,
                         adsTestMode = adsTestMode,
                         unityGameId = unityGameId.trim(),
                         unityBannerPlacementId = unityBannerPlacementId.trim().ifBlank { "Banner_Android" },
-                        unityInterstitialPlacementId = unityInterstitialPlacementId.trim().ifBlank { "Interstitial_Android" }
+                        unityInterstitialPlacementId = unityInterstitialPlacementId.trim().ifBlank { "Interstitial_Android" },
+                        unityRewardedPlacementId = unityRewardedPlacementId.trim().ifBlank { "Rewarded_Android" },
+                        adRewardAmount = previewAdReward,
+                        dailyAdLimit = previewDailyAds
                     )
                 }
-                LaunchedEffect(previewSettings.unityGameId, previewSettings.adsTestMode, previewSettings.unityInterstitialPlacementId) {
+                LaunchedEffect(
+                    previewSettings.unityGameId,
+                    previewSettings.adsTestMode,
+                    previewSettings.unityInterstitialPlacementId,
+                    previewSettings.unityRewardedPlacementId
+                ) {
                     UnityAdsController.syncAndPreload(adminCtx, previewSettings)
                 }
                 Surface(
@@ -2102,38 +2179,75 @@ private fun AdminSettingsCard(
                     border = BorderStroke(1.dp, ArenaSlateBorder),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text(
-                                text = "Video Ad Status",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextSecondary
-                            )
-                            Text(
-                                text = videoAdStatus,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextPrimary,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = { UnityAdsController.showInterstitialNow(adminCtx, previewSettings) },
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, EmeraldWin),
-                            modifier = Modifier.testTag("settings_test_video_ad_button")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "Test Video Ad",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = EmeraldWin,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(
+                                    text = "Interstitial Ad Status",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondary
+                                )
+                                Text(
+                                    text = videoAdStatus,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextPrimary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { UnityAdsController.showInterstitialNow(adminCtx, previewSettings) },
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, EmeraldWin),
+                                modifier = Modifier.testTag("settings_test_video_ad_button")
+                            ) {
+                                Text(
+                                    text = "Test Interstitial",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = EmeraldWin,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(
+                                    text = "Rewarded Ad Status (Watch & Earn)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondary
+                                )
+                                Text(
+                                    text = rewardedAdStatus,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextPrimary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { UnityAdsController.showRewardedNow(adminCtx, previewSettings) },
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, CoinGold),
+                                modifier = Modifier.testTag("settings_test_rewarded_ad_button")
+                            ) {
+                                Text(
+                                    text = "Test Rewarded",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = CoinGold,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
@@ -2160,7 +2274,10 @@ private fun AdminSettingsCard(
                             adsTestMode = adsTestMode,
                             unityGameId = unityGameId,
                             unityBannerPlacementId = unityBannerPlacementId,
-                            unityInterstitialPlacementId = unityInterstitialPlacementId
+                            unityInterstitialPlacementId = unityInterstitialPlacementId,
+                            unityRewardedPlacementId = unityRewardedPlacementId,
+                            adRewardAmountText = adRewardAmount,
+                            dailyAdLimitText = dailyAdLimit
                         )
                     )
                 },

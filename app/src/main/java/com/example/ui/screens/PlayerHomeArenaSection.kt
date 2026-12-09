@@ -69,6 +69,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.model.AdRewardState
 import com.example.data.model.AppSettings
 import com.example.data.model.GameTitle
 import com.example.data.model.LudoRoom
@@ -124,6 +125,8 @@ fun PlayerHomeArenaSection(
     completedMatches: List<TournamentMatch>,
     joinedIds: Set<String>,
     myRegistrations: List<MatchRegistration>,
+    adRewardState: AdRewardState? = null,
+    isBusy: Boolean = false,
     activeLudoBoards: List<LudoRoom> = emptyList(),
     onOpenLudoBoard: (LudoRoom) -> Unit = {},
     onOpenArenaFilter: (ArenaFilterSelection) -> Unit,
@@ -131,6 +134,7 @@ fun PlayerHomeArenaSection(
     onOpenWallet: () -> Unit,
     onOpenRefer: () -> Unit,
     onOpenProfile: () -> Unit,
+    onClaimWatchedAdReward: () -> Unit = {},
     onCopyFeedback: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -354,6 +358,20 @@ fun PlayerHomeArenaSection(
                         modifier = Modifier.weight(1f)
                     )
                 }
+            }
+        }
+
+        // 2b. Watch Ad & Earn Daily Bonus
+        if (settings.hasWatchAndEarnEnabled) {
+            item {
+                WatchAdEarnCard(
+                    settings = settings,
+                    adRewardState = adRewardState,
+                    isBusy = isBusy,
+                    darkTheme = true,
+                    onClaimReward = onClaimWatchedAdReward,
+                    onFeedback = onCopyFeedback
+                )
             }
         }
 

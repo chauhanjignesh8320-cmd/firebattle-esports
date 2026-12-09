@@ -101,6 +101,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.ads.UnityAdsController
 import com.example.ads.UnityBannerAdSlot
+import com.example.data.model.AdRewardState
 import com.example.data.model.AppSettings
 import com.example.data.model.DepositRequest
 import com.example.data.model.GameTitle
@@ -162,6 +163,7 @@ fun PlayerDashboardScreen(
     depositsState: UiState<List<DepositRequest>>,
     withdrawalsState: UiState<List<WithdrawalRequest>>,
     referralsState: UiState<List<ReferralRecord>>,
+    adRewardState: AdRewardState? = null,
     ludoViewModel: LudoViewModel? = null,
     showLudoArena: Boolean = false,
     onSetShowLudoArena: (Boolean) -> Unit = {},
@@ -177,6 +179,7 @@ fun PlayerDashboardScreen(
     onVerifyPhonePeOrder: ((String, (String, String) -> Unit) -> Unit)? = null,
     onSubmitWithdrawal: (amountText: String, upiId: String, onSuccess: () -> Unit) -> Unit,
     onApplyReferralCode: (code: String, onSuccess: () -> Unit) -> Unit,
+    onClaimWatchedAdReward: () -> Unit = {},
     onUpdateProfile: (ign: String, gameUid: String, phone: String, onSuccess: () -> Unit) -> Unit,
     onCopyFeedback: (String) -> Unit,
     onLogout: () -> Unit,
@@ -363,7 +366,8 @@ fun PlayerDashboardScreen(
         activeSettings.adsEnabled,
         activeSettings.unityGameId,
         activeSettings.adsTestMode,
-        activeSettings.unityInterstitialPlacementId
+        activeSettings.unityInterstitialPlacementId,
+        activeSettings.unityRewardedPlacementId
     ) {
         UnityAdsController.syncAndPreload(context, activeSettings)
     }
@@ -466,6 +470,7 @@ fun PlayerDashboardScreen(
                             depositsState = depositsState,
                             withdrawalsState = withdrawalsState,
                             referralsState = referralsState,
+                            adRewardState = adRewardState,
                             activeLudoBoards = activeLudoBoards,
                             ludoBoardByMatchId = ludoBoardByMatchId,
                             initialReferralCode = initialReferralCode,
@@ -486,6 +491,7 @@ fun PlayerDashboardScreen(
                             onVerifyPhonePeOrder = onVerifyPhonePeOrder,
                             onSubmitWithdrawal = onSubmitWithdrawal,
                             onApplyReferralCode = onApplyReferralCode,
+                            onClaimWatchedAdReward = onClaimWatchedAdReward,
                             onUpdateProfile = onUpdateProfile,
                             onOpenAlerts = { showAlertsDialog = true },
                             onCopyFeedback = onCopyFeedback,
@@ -546,6 +552,7 @@ fun PlayerDashboardScreen(
                     depositsState = depositsState,
                     withdrawalsState = withdrawalsState,
                     referralsState = referralsState,
+                    adRewardState = adRewardState,
                     activeLudoBoards = activeLudoBoards,
                     ludoBoardByMatchId = ludoBoardByMatchId,
                     initialReferralCode = initialReferralCode,
@@ -566,6 +573,7 @@ fun PlayerDashboardScreen(
                     onVerifyPhonePeOrder = onVerifyPhonePeOrder,
                     onSubmitWithdrawal = onSubmitWithdrawal,
                     onApplyReferralCode = onApplyReferralCode,
+                    onClaimWatchedAdReward = onClaimWatchedAdReward,
                     onUpdateProfile = onUpdateProfile,
                     onOpenAlerts = { showAlertsDialog = true },
                     onCopyFeedback = onCopyFeedback,
@@ -732,6 +740,7 @@ private fun PlayerTabContent(
     depositsState: UiState<List<DepositRequest>>,
     withdrawalsState: UiState<List<WithdrawalRequest>>,
     referralsState: UiState<List<ReferralRecord>>,
+    adRewardState: AdRewardState? = null,
     activeLudoBoards: List<LudoRoom> = emptyList(),
     ludoBoardByMatchId: Map<String, LudoRoom> = emptyMap(),
     initialReferralCode: String = "",
@@ -749,6 +758,7 @@ private fun PlayerTabContent(
     onVerifyPhonePeOrder: ((String, (String, String) -> Unit) -> Unit)? = null,
     onSubmitWithdrawal: (String, String, () -> Unit) -> Unit,
     onApplyReferralCode: (String, () -> Unit) -> Unit,
+    onClaimWatchedAdReward: () -> Unit = {},
     onUpdateProfile: (String, String, String, () -> Unit) -> Unit,
     onOpenAlerts: () -> Unit = {},
     onCopyFeedback: (String) -> Unit,
@@ -766,6 +776,7 @@ private fun PlayerTabContent(
             completedMatchesState = completedMatchesState,
             joinedMatchIdsState = joinedMatchIdsState,
             myRegistrationsListState = myRegistrationsListState,
+            adRewardState = adRewardState,
             activeLudoBoards = activeLudoBoards,
             ludoBoardByMatchId = ludoBoardByMatchId,
             isBusy = isBusy,
@@ -776,6 +787,7 @@ private fun PlayerTabContent(
             onRequestJoin = onRequestJoin,
             onInspectMatch = onInspectMatch,
             onPlayLudoMatch = onPlayLudoMatch,
+            onClaimWatchedAdReward = onClaimWatchedAdReward,
             onCopyFeedback = onCopyFeedback,
             modifier = modifier
         )
@@ -786,12 +798,14 @@ private fun PlayerTabContent(
             depositsState = depositsState,
             withdrawalsState = withdrawalsState,
             registrationsState = myRegistrationsListState,
+            adRewardState = adRewardState,
             isBusy = isBusy,
             onBackToHome = { onSelectTab(PlayerTab.TOURNAMENTS) },
             onSubmitDeposit = onSubmitDeposit,
             onStartPhonePeCheckout = onStartPhonePeCheckout,
             onVerifyPhonePeOrder = onVerifyPhonePeOrder,
             onSubmitWithdrawal = onSubmitWithdrawal,
+            onClaimWatchedAdReward = onClaimWatchedAdReward,
             onCopyFeedback = onCopyFeedback,
             modifier = modifier
         )
@@ -913,6 +927,7 @@ private fun TournamentsSection(
     completedMatchesState: UiState<List<TournamentMatch>>,
     joinedMatchIdsState: UiState<Set<String>>,
     myRegistrationsListState: UiState<List<MatchRegistration>>,
+    adRewardState: AdRewardState? = null,
     activeLudoBoards: List<LudoRoom> = emptyList(),
     ludoBoardByMatchId: Map<String, LudoRoom> = emptyMap(),
     isBusy: Boolean,
@@ -923,6 +938,7 @@ private fun TournamentsSection(
     onRequestJoin: (TournamentMatch) -> Unit,
     onInspectMatch: (TournamentMatch) -> Unit,
     onPlayLudoMatch: (TournamentMatch, MatchRegistration) -> Unit = { _, _ -> },
+    onClaimWatchedAdReward: () -> Unit = {},
     onCopyFeedback: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -971,6 +987,8 @@ private fun TournamentsSection(
             completedMatches = completedMatchesList,
             joinedIds = joinedIds,
             myRegistrations = myRegistrations,
+            adRewardState = adRewardState,
+            isBusy = isBusy,
             activeLudoBoards = activeLudoBoards,
             onOpenLudoBoard = onOpenLudoBoard,
             onOpenArenaFilter = { selection ->
@@ -990,6 +1008,7 @@ private fun TournamentsSection(
             onOpenWallet = { onSelectTab(PlayerTab.WALLET) },
             onOpenRefer = { onSelectTab(PlayerTab.REFER) },
             onOpenProfile = { onSelectTab(PlayerTab.PROFILE) },
+            onClaimWatchedAdReward = onClaimWatchedAdReward,
             onCopyFeedback = onCopyFeedback,
             modifier = modifier
         )

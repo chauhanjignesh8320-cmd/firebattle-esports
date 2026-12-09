@@ -62,7 +62,10 @@ data class AdminSettingsDraft(
     val adsTestMode: Boolean = false,
     val unityGameId: String = "",
     val unityBannerPlacementId: String = "Banner_Android",
-    val unityInterstitialPlacementId: String = "Interstitial_Android"
+    val unityInterstitialPlacementId: String = "Interstitial_Android",
+    val unityRewardedPlacementId: String = "Rewarded_Android",
+    val adRewardAmountText: String = "1",
+    val dailyAdLimitText: String = "5"
 )
 
 class AdminViewModel(
@@ -404,6 +407,8 @@ class AdminViewModel(
         val minWd = draft.minWithdrawalText.trim().ifEmpty { "50" }.toLongOrNull()
         val offerPercent = draft.depositBonusPercentText.trim().ifEmpty { "0" }.toLongOrNull()
         val offerMinAmount = draft.depositOfferMinAmountText.trim().ifEmpty { "0" }.toLongOrNull()
+        val adRewardAmount = draft.adRewardAmountText.trim().ifEmpty { "0" }.toLongOrNull()
+        val dailyAdLimit = draft.dailyAdLimitText.trim().ifEmpty { "0" }.toLongOrNull()
         if (bonus == null) {
             _events.tryEmit("Enter a valid numeric referral bonus (₹0 - ₹1000).")
             return
@@ -422,6 +427,14 @@ class AdminViewModel(
         }
         if (offerMinAmount == null || offerMinAmount !in 0L..100_000L) {
             _events.tryEmit("Minimum deposit for offer must be between ₹0 and ₹1,00,000.")
+            return
+        }
+        if (adRewardAmount == null || adRewardAmount !in 0L..10L) {
+            _events.tryEmit("Watch & Earn reward per ad must be between ₹0 and ₹10.")
+            return
+        }
+        if (dailyAdLimit == null || dailyAdLimit !in 0L..20L) {
+            _events.tryEmit("Daily Watch & Earn ad limit must be between 0 and 20.")
             return
         }
         runAction("Settings saved to Firestore!") {
@@ -443,7 +456,10 @@ class AdminViewModel(
                 adsTestMode = draft.adsTestMode,
                 unityGameId = draft.unityGameId,
                 unityBannerPlacementId = draft.unityBannerPlacementId,
-                unityInterstitialPlacementId = draft.unityInterstitialPlacementId
+                unityInterstitialPlacementId = draft.unityInterstitialPlacementId,
+                unityRewardedPlacementId = draft.unityRewardedPlacementId,
+                adRewardAmount = adRewardAmount,
+                dailyAdLimit = dailyAdLimit
             )
         }
     }

@@ -8,6 +8,7 @@ import com.example.data.firebase.FirebattleRepository
 import com.example.data.firebase.PhonePeCreateOrderResult
 import com.example.data.firebase.PhonePeGatewayClient
 import com.example.data.firebase.PhonePeVerifyResult
+import com.example.data.model.AdRewardState
 import com.example.data.model.AppSettings
 import com.example.data.model.DepositRequest
 import com.example.data.model.MatchRegistration
@@ -97,6 +98,10 @@ class PlayerViewModel(
         .toUiState("referrals")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
 
+    val adRewardState: StateFlow<UiState<AdRewardState?>> = repository.observeAdRewardState(currentUserId)
+        .toUiState("ad rewards")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(null))
+
     private var referralCodeEnsured = false
     private var installHeartbeatRecorded = false
 
@@ -155,6 +160,27 @@ class PlayerViewModel(
                     },
                     onFailure = { err ->
                         _events.tryEmit(err.localizedMessage ?: "Failed to apply referral code.")
+                    }
+                )
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun claimWatchedAdReward(onCredited: (Long) -> Unit = {}) {
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val result = repository.claimWatchedAdRewardAtomic()
+                result.fold(
+                    onSuccess = { credited ->
+                        _events.tryEmit("🎉 +₹$credited Bonus added to your wallet from Watch & Earn!")
+                        onCredited(credited)
+                    },
+                    onFailure = { err ->
+                        _events.tryEmit(err.localizedMessage ?: "Could not claim ad reward right now.")
                     }
                 )
             } finally {

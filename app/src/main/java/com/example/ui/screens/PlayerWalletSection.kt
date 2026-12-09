@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CurrencyRupee
+import androidx.compose.material.icons.filled.PlayCircleFilled
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.VerifiedUser
@@ -46,6 +47,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -65,6 +67,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -73,7 +76,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.ads.UnityAdsController
+import com.example.data.model.AdRewardState
 import com.example.data.model.AppSettings
 import com.example.data.model.DepositRequest
 import com.example.data.model.MatchRegistration
@@ -83,11 +89,15 @@ import com.example.data.model.WithdrawalRequest
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.UpiQrPaymentCard
 import com.example.ui.components.formatTimestampShort
+import com.example.ui.components.hasInternetConnection
 import com.example.ui.theme.ArenaInkDark
 import com.example.ui.theme.ArenaInkMuted
 import com.example.ui.theme.ArenaLightBorder
 import com.example.ui.theme.ArenaLightSurface
 import com.example.ui.theme.ArenaObsidian
+import com.example.ui.theme.ArenaSlateBorder
+import com.example.ui.theme.ArenaSlateDark
+import com.example.ui.theme.ArenaSlateSurface
 import com.example.ui.theme.ArenaWhiteCard
 import com.example.ui.theme.BlazeOrange
 import com.example.ui.theme.CoinGold
@@ -123,12 +133,14 @@ fun PlayerWalletSection(
     depositsState: UiState<List<DepositRequest>>,
     withdrawalsState: UiState<List<WithdrawalRequest>>,
     registrationsState: UiState<List<MatchRegistration>>,
+    adRewardState: AdRewardState? = null,
     isBusy: Boolean,
     onBackToHome: () -> Unit,
     onSubmitDeposit: (String, String, () -> Unit) -> Unit,
     onStartPhonePeCheckout: ((Long, (String, String) -> Unit, () -> Unit) -> Unit)? = null,
     onVerifyPhonePeOrder: ((String, (String, String) -> Unit) -> Unit)? = null,
     onSubmitWithdrawal: (String, String, () -> Unit) -> Unit,
+    onClaimWatchedAdReward: () -> Unit = {},
     onCopyFeedback: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -147,11 +159,18 @@ fun PlayerWalletSection(
         }
     }
 
-    val balanceBreakdown = remember(profile.wallet, profile.winningBalance, profile.referralEarnings, deposits) {
+    val balanceBreakdown = remember(
+        profile.wallet,
+        profile.winningBalance,
+        profile.referralEarnings,
+        deposits,
+        adRewardState?.totalAdEarnings
+    ) {
         val winningBal = profile.winningBalance.coerceIn(0L, profile.wallet)
         val nonWinning = (profile.wallet - winningBal).coerceAtLeast(0L)
         val depositBonusEarned = deposits.filter { it.status == "Approved" }.sumOf { it.bonusAmount }
-        val bonusBal = (profile.referralEarnings + depositBonusEarned).coerceIn(0L, nonWinning)
+        val adBonusEarned = (adRewardState?.totalAdEarnings ?: 0L).coerceAtLeast(0L)
+        val bonusBal = (profile.referralEarnings + depositBonusEarned + adBonusEarned).coerceIn(0L, nonWinning)
         val depositedBal = (nonWinning - bonusBal).coerceAtLeast(0L)
         Triple(depositedBal, winningBal, bonusBal)
     }
@@ -402,15 +421,25 @@ fun PlayerWalletSection(
                         label = "wallet_panel_switch"
                     ) { panel ->
                         when (panel) {
-                            WalletActionPanel.NONE -> WalletOverviewPromptCard(
-                                profile = profile,
-                                settings = settings,
-                                pendingDepositsCount = deposits.count { it.status == "Pending" },
-                                pendingWithdrawalsCount = withdrawals.count { it.status == "Pending" },
-                                onOpenAddMoney = { activePanel = WalletActionPanel.ADD_MONEY },
-                                onOpenWithdraw = { activePanel = WalletActionPanel.WITHDRAW },
-                                onOpenTransactions = { activePanel = WalletActionPanel.TRANSACTIONS }
-                            )
+                            WalletActionPanel.NONE -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                WatchAdEarnCard(
+                                    settings = settings,
+                                    adRewardState = adRewardState,
+                                    isBusy = isBusy,
+                                    darkTheme = false,
+                                    onClaimReward = onClaimWatchedAdReward,
+                                    onFeedback = onCopyFeedback
+                                )
+                                WalletOverviewPromptCard(
+                                    profile = profile,
+                                    settings = settings,
+                                    pendingDepositsCount = deposits.count { it.status == "Pending" },
+                                    pendingWithdrawalsCount = withdrawals.count { it.status == "Pending" },
+                                    onOpenAddMoney = { activePanel = WalletActionPanel.ADD_MONEY },
+                                    onOpenWithdraw = { activePanel = WalletActionPanel.WITHDRAW },
+                                    onOpenTransactions = { activePanel = WalletActionPanel.TRANSACTIONS }
+                                )
+                            }
 
                             WalletActionPanel.ADD_MONEY -> AddMoneyRealUpiPanel(
                                 settings = settings,
@@ -1383,3 +1412,201 @@ private fun WalletTransactionsPanel(
         }
     }
 }
+
+@Composable
+internal fun WatchAdEarnCard(
+    settings: AppSettings,
+    adRewardState: AdRewardState?,
+    isBusy: Boolean,
+    darkTheme: Boolean,
+    onClaimReward: () -> Unit,
+    onFeedback: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (!settings.hasWatchAndEarnEnabled) return
+
+    val context = LocalContext.current
+    val isRewardedReady by UnityAdsController.isRewardedReady.collectAsStateWithLifecycle()
+    val rewardedStatus by UnityAdsController.rewardedStatus.collectAsStateWithLifecycle()
+
+    val dailyLimit = settings.dailyAdLimit.coerceAtLeast(1L)
+    val rewardPerAd = settings.adRewardAmount.coerceAtLeast(1L)
+    val watchedToday = (adRewardState?.effectiveAdsWatchedToday() ?: 0L).coerceIn(0L, dailyLimit)
+    val remainingToday = (dailyLimit - watchedToday).coerceAtLeast(0L)
+    val earnedToday = watchedToday * rewardPerAd
+    val maxDailyBonus = dailyLimit * rewardPerAd
+    val progress = (watchedToday.toFloat() / dailyLimit.toFloat()).coerceIn(0f, 1f)
+
+    val cardColor = if (darkTheme) ArenaSlateDark else ArenaLightSurface
+    val borderColor = if (remainingToday > 0L) {
+        EmeraldWin.copy(alpha = if (darkTheme) 0.7f else 0.55f)
+    } else if (darkTheme) {
+        ArenaSlateBorder
+    } else {
+        ArenaLightBorder
+    }
+    val titleColor = if (darkTheme) TextPrimary else ArenaInkDark
+    val subtitleColor = if (darkTheme) TextSecondary else ArenaInkMuted
+    val chipBg = if (darkTheme) ArenaSlateSurface else ArenaWhiteCard
+
+    Surface(
+        color = cardColor,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.2.dp, borderColor),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("watch_ad_earn_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(EmeraldWin.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.PlayCircleFilled,
+                        contentDescription = "Watch Video Ad",
+                        tint = EmeraldWin,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Watch Ad & Earn ₹$rewardPerAd",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = titleColor,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Surface(
+                            color = CoinGold.copy(alpha = 0.22f),
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = "BONUS",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (darkTheme) CoinGold else ArenaInkDark,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Watch up to $dailyLimit ads/day • ₹$maxDailyBonus daily Bonus for Ludo & Matches",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = subtitleColor
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "$watchedToday / $dailyLimit Ads Today",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = titleColor,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Earned Today: ₹$earnedToday / ₹$maxDailyBonus",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = EmeraldWin,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+                LinearProgressIndicator(
+                    progress = { progress },
+                    color = if (remainingToday > 0L) EmeraldWin else CoinGold,
+                    trackColor = chipBg,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(50))
+                )
+            }
+
+            if (remainingToday == 0L) {
+                val resetMs = adRewardState?.millisUntilReset() ?: 0L
+                val totalMins = ((resetMs + 59_999L) / 60_000L).coerceAtLeast(1L)
+                val hours = totalMins / 60L
+                val mins = totalMins % 60L
+                val resetText = if (hours > 0L) "${hours}h ${mins}m" else "${mins}m"
+                Surface(
+                    color = CoinGold.copy(alpha = 0.16f),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "✓ Daily limit of $dailyLimit ads completed! Next ads unlock in $resetText.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (darkTheme) CoinGold else ArenaInkDark,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
+                    )
+                }
+            } else {
+                Button(
+                    onClick = {
+                        if (!hasInternetConnection(context)) {
+                            onFeedback("Turn on internet to watch rewarded video ads.")
+                        } else {
+                            UnityAdsController.showRewardedForEarn(
+                                context = context,
+                                settings = settings,
+                                onCompleted = onClaimReward,
+                                onMessage = onFeedback
+                            )
+                        }
+                    },
+                    enabled = !isBusy,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = EmeraldWin,
+                        contentColor = ArenaObsidian
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("watch_ad_earn_button")
+                ) {
+                    Text(
+                        text = when {
+                            isBusy -> "CREDITING ₹$rewardPerAd BONUS..."
+                            isRewardedReady -> "WATCH AD +₹$rewardPerAd BONUS ($remainingToday LEFT)"
+                            else -> "LOAD & WATCH AD +₹$rewardPerAd ($remainingToday LEFT)"
+                        },
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+                if (!isRewardedReady && rewardedStatus.isNotBlank()) {
+                    Text(
+                        text = rewardedStatus,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = subtitleColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+

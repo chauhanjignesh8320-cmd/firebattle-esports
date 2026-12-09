@@ -2,6 +2,7 @@ package com.example.data.firebase
 
 import android.content.Context
 import com.example.R
+import com.example.data.model.AdRewardState
 import com.example.data.model.AppInstall
 import com.example.data.model.AppSettings
 import com.example.data.model.DEFAULT_APP_DOWNLOAD_URL
@@ -122,11 +123,38 @@ class FirebattleRepository(
                     } else {
                         parsed.minWithdrawal.coerceIn(1L, 5000L)
                     }
+                    val resolvedRewardedId = parsed.unityRewardedPlacementId.trim().ifBlank { "Rewarded_Android" }
+                    val resolvedAdReward = if (snapshot.exists() && !snapshot.contains("adRewardAmount")) {
+                        1L
+                    } else {
+                        parsed.adRewardAmount.coerceIn(0L, 10L)
+                    }
+                    val resolvedDailyLimit = if (snapshot.exists() && !snapshot.contains("dailyAdLimit")) {
+                        5L
+                    } else {
+                        parsed.dailyAdLimit.coerceIn(0L, 20L)
+                    }
                     parsed.copy(
                         appDownloadUrl = resolvedUrl,
                         withdrawalFeePercent = resolvedFee,
-                        minWithdrawal = resolvedMinWd
+                        minWithdrawal = resolvedMinWd,
+                        unityRewardedPlacementId = resolvedRewardedId,
+                        adRewardAmount = resolvedAdReward,
+                        dailyAdLimit = resolvedDailyLimit
                     )
+                }
+                .catch { error -> handleStreamError(error, OperationType.GET, path, uid) }
+        )
+    }
+
+    fun observeAdRewardState(uid: String): Flow<AdRewardState?> = flow {
+        val path = "adRewardStates/$uid"
+        emitAll(
+            db.collection("adRewardStates").document(uid)
+                .snapshots()
+                .map { snapshot ->
+                    if (!snapshot.exists()) null
+                    else snapshot.toObject(AdRewardState::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 }
                 .catch { error -> handleStreamError(error, OperationType.GET, path, uid) }
         )
@@ -804,6 +832,9 @@ class FirebattleRepository(
                         "unityGameId" to "",
                         "unityBannerPlacementId" to "Banner_Android",
                         "unityInterstitialPlacementId" to "Interstitial_Android",
+                        "unityRewardedPlacementId" to "Rewarded_Android",
+                        "adRewardAmount" to 1L,
+                        "dailyAdLimit" to 5L,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
@@ -1233,6 +1264,105 @@ class FirebattleRepository(
         }
     }
 
+    suspend fun claimWatchedAdRewardAtomic(): Result<Long> {
+        val uid = try {
+            requireUserId()
+        } catch (e: Exception) {
+            return Result.failure(e)
+        }
+        val path = "adRewardStates/$uid"
+        return try {
+            val settingsRef = db.collection("settings").document("app")
+            val userRef = db.collection("users").document(uid)
+            val adStateRef = db.collection("adRewardStates").document(uid)
+
+            val credited = db.runTransaction { tx ->
+                val settingsSnap = tx.get(settingsRef)
+                val userSnap = tx.get(userRef)
+                val adSnap = tx.get(adStateRef)
+
+                if (!userSnap.exists()) throw IllegalStateException("Player profile not found.")
+                val adsEnabled = if (settingsSnap.exists()) (settingsSnap.getBoolean("adsEnabled") ?: false) else true
+                if (!adsEnabled) throw IllegalStateException("Watch & Earn ads are currently paused by Admin.")
+
+                val rewardAmount = if (settingsSnap.exists()) {
+                    (settingsSnap.getLong("adRewardAmount") ?: 1L).coerceIn(0L, 10L)
+                } else {
+                    1L
+                }
+                val dailyLimit = if (settingsSnap.exists()) {
+                    (settingsSnap.getLong("dailyAdLimit") ?: 5L).coerceIn(0L, 20L)
+                } else {
+                    5L
+                }
+                if (rewardAmount <= 0L || dailyLimit <= 0L) {
+                    throw IllegalStateException("Ad rewards are currently disabled by Admin.")
+                }
+
+                val currentWallet = userSnap.getLong("wallet") ?: 0L
+                val updatedWallet = (currentWallet + rewardAmount).coerceAtMost(10_000_000L)
+
+                if (!adSnap.exists()) {
+                    tx.set(
+                        adStateRef,
+                        mapOf(
+                            "userId" to uid,
+                            "dayStartAt" to FieldValue.serverTimestamp(),
+                            "adsWatchedToday" to 1L,
+                            "totalAdsWatched" to 1L,
+                            "totalAdEarnings" to rewardAmount,
+                            "lastRewardAmount" to rewardAmount,
+                            "lastAdRewardAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                } else {
+                    val nowMs = System.currentTimeMillis()
+                    val lastRewardMs = adSnap.getTimestamp("lastAdRewardAt")?.toDate()?.time ?: 0L
+                    if (nowMs - lastRewardMs < 5_000L) {
+                        throw IllegalStateException("Please wait a few seconds before claiming the next ad reward.")
+                    }
+                    val existingDayStart = adSnap.getTimestamp("dayStartAt")
+                    val dayStartMs = existingDayStart?.toDate()?.time ?: 0L
+                    val isNewWindow = existingDayStart == null || (nowMs - dayStartMs) >= 86_402_000L
+                    val prevWatchedToday = adSnap.getLong("adsWatchedToday") ?: 0L
+                    val newWatchedToday = if (isNewWindow) 1L else prevWatchedToday + 1L
+                    if (newWatchedToday > dailyLimit) {
+                        throw IllegalStateException("Daily limit of $dailyLimit ads reached! Come back after 24 hours.")
+                    }
+                    val prevTotalWatched = adSnap.getLong("totalAdsWatched") ?: 0L
+                    val prevTotalEarnings = adSnap.getLong("totalAdEarnings") ?: 0L
+
+                    val updates = mutableMapOf<String, Any>(
+                        "adsWatchedToday" to newWatchedToday,
+                        "totalAdsWatched" to (prevTotalWatched + 1L),
+                        "totalAdEarnings" to (prevTotalEarnings + rewardAmount),
+                        "lastRewardAmount" to rewardAmount,
+                        "lastAdRewardAt" to FieldValue.serverTimestamp()
+                    )
+                    if (isNewWindow) {
+                        updates["dayStartAt"] = FieldValue.serverTimestamp()
+                    }
+                    tx.update(adStateRef, updates)
+                }
+
+                tx.update(
+                    userRef,
+                    mapOf(
+                        "wallet" to updatedWallet,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                rewardAmount
+            }.await()
+            Result.success(credited)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun saveAppSettings(
         upiId: String,
         upiName: String,
@@ -1251,7 +1381,10 @@ class FirebattleRepository(
         adsTestMode: Boolean = false,
         unityGameId: String = "",
         unityBannerPlacementId: String = "Banner_Android",
-        unityInterstitialPlacementId: String = "Interstitial_Android"
+        unityInterstitialPlacementId: String = "Interstitial_Android",
+        unityRewardedPlacementId: String = "Rewarded_Android",
+        adRewardAmount: Long = 1L,
+        dailyAdLimit: Long = 5L
     ): Result<Unit> {
         val cleanUpiId = upiId.trim()
         val cleanUpiName = upiName.trim()
@@ -1264,6 +1397,7 @@ class FirebattleRepository(
         val cleanUnityGameId = unityGameId.trim()
         val cleanBannerId = unityBannerPlacementId.trim().ifBlank { "Banner_Android" }
         val cleanInterstitialId = unityInterstitialPlacementId.trim().ifBlank { "Interstitial_Android" }
+        val cleanRewardedId = unityRewardedPlacementId.trim().ifBlank { "Rewarded_Android" }
         val path = "settings/app"
         return try {
             requireUserId()
@@ -1300,9 +1434,11 @@ class FirebattleRepository(
             require(!adsEnabled || cleanUnityGameId.isNotEmpty()) {
                 "Enter your Unity Game ID before enabling Unity Ads."
             }
-            require(cleanBannerId.length <= 60 && cleanInterstitialId.length <= 60) {
+            require(cleanBannerId.length <= 60 && cleanInterstitialId.length <= 60 && cleanRewardedId.length <= 60) {
                 "Placement IDs must be at most 60 characters."
             }
+            require(adRewardAmount in 0L..10L) { "Ad reward per view must be between ₹0 and ₹10." }
+            require(dailyAdLimit in 0L..20L) { "Daily ad limit must be between 0 and 20." }
 
             db.collection("settings").document("app").set(
                 mapOf(
@@ -1324,6 +1460,9 @@ class FirebattleRepository(
                     "unityGameId" to cleanUnityGameId,
                     "unityBannerPlacementId" to cleanBannerId,
                     "unityInterstitialPlacementId" to cleanInterstitialId,
+                    "unityRewardedPlacementId" to cleanRewardedId,
+                    "adRewardAmount" to adRewardAmount,
+                    "dailyAdLimit" to dailyAdLimit,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()

@@ -3,6 +3,8 @@ package com.example.ads
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
@@ -53,6 +55,9 @@ import com.unity3d.mediation.banner.LevelPlayBannerAdView
 import com.unity3d.mediation.banner.LevelPlayBannerAdViewListener
 import com.unity3d.mediation.interstitial.LevelPlayInterstitialAd
 import com.unity3d.mediation.interstitial.LevelPlayInterstitialAdListener
+import com.unity3d.mediation.rewarded.LevelPlayReward
+import com.unity3d.mediation.rewarded.LevelPlayRewardedAd
+import com.unity3d.mediation.rewarded.LevelPlayRewardedAdListener
 import com.unity3d.services.banners.BannerErrorInfo
 import com.unity3d.services.banners.BannerView
 import com.unity3d.services.banners.UnityBannerSize
@@ -65,6 +70,8 @@ object UnityAdsController {
     private const val TAG = "UnityAdsController"
     private const val INTERSTITIAL_COOLDOWN_MS = 90_000L
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+
     private var initializedGameId: String? = null
     private var initializedTestMode: Boolean? = null
     private var isInitializing = false
@@ -73,6 +80,12 @@ object UnityAdsController {
     private var loadedInterstitialPlacement: String? = null
     private var isLoadingInterstitial = false
 
+    private var loadedRewardedPlacement: String? = null
+    private var isLoadingRewarded = false
+    private var isShowingRewarded = false
+    private var pendingDirectRewardedLoaded: (() -> Unit)? = null
+    private var pendingDirectRewardedFailed: ((String) -> Unit)? = null
+
     // LevelPlay state
     private var levelPlayInitializedKey: String? = null
     private var isLevelPlayReady = false
@@ -80,6 +93,14 @@ object UnityAdsController {
     private var levelPlayInterstitialAd: LevelPlayInterstitialAd? = null
     private var levelPlayInterstitialUnitId: String? = null
     private var showLevelPlayOnLoad = false
+
+    private var levelPlayRewardedAd: LevelPlayRewardedAd? = null
+    private var levelPlayRewardedUnitId: String? = null
+    private var showLevelPlayRewardedOnLoad = false
+    private var levelPlayRewardedGrantedForShow = false
+    private var pendingRewardedCompleted: (() -> Unit)? = null
+    private var pendingRewardedMessage: ((String) -> Unit)? = null
+    private var pendingRewardedAmountForMsg: Long = 1L
 
     private var lastInterstitialShownAtMs = 0L
 
@@ -91,6 +112,12 @@ object UnityAdsController {
 
     private val _interstitialStatus = MutableStateFlow("Not loaded yet")
     val interstitialStatus: StateFlow<String> = _interstitialStatus.asStateFlow()
+
+    private val _rewardedStatus = MutableStateFlow("Not loaded yet")
+    val rewardedStatus: StateFlow<String> = _rewardedStatus.asStateFlow()
+
+    private val _isRewardedReady = MutableStateFlow(false)
+    val isRewardedReady: StateFlow<Boolean> = _isRewardedReady.asStateFlow()
 
     internal fun isLevelPlayKey(keyOrGameId: String): Boolean =
         keyOrGameId.trim().any { it.isLetter() }
@@ -114,6 +141,7 @@ object UnityAdsController {
         if (isLevelPlayReady && levelPlayInitializedKey == appKey) {
             if (!_sdkReady.value) _sdkReady.value = true
             preloadLevelPlayInterstitial(settings.unityInterstitialPlacementId)
+            preloadLevelPlayRewarded(settings.unityRewardedPlacementId)
             return
         }
         if (isLevelPlayInitializing && levelPlayInitializedKey == appKey) return
@@ -124,6 +152,8 @@ object UnityAdsController {
         _sdkReady.value = false
         _initError.value = null
         _interstitialStatus.value = "Initializing LevelPlay ($appKey)..."
+        _rewardedStatus.value = "Initializing LevelPlay ($appKey)..."
+        _isRewardedReady.value = false
 
         val initRequest = LevelPlayInitRequest.Builder(appKey).build()
         LevelPlay.init(
@@ -136,16 +166,20 @@ object UnityAdsController {
                     _sdkReady.value = true
                     _initError.value = null
                     _interstitialStatus.value = "LevelPlay Ready — loading video ad..."
+                    _rewardedStatus.value = "LevelPlay Ready — loading rewarded ad..."
                     preloadLevelPlayInterstitial(settings.unityInterstitialPlacementId)
+                    preloadLevelPlayRewarded(settings.unityRewardedPlacementId)
                 }
 
                 override fun onInitFailed(error: LevelPlayInitError) {
                     isLevelPlayInitializing = false
                     isLevelPlayReady = false
                     _sdkReady.value = false
+                    _isRewardedReady.value = false
                     val errText = "${error.errorCode}: ${error.errorMessage}"
                     _initError.value = errText
                     _interstitialStatus.value = "LevelPlay Init Failed ($errText)"
+                    _rewardedStatus.value = "LevelPlay Init Failed ($errText)"
                     Log.w(TAG, "LevelPlay init failed: $errText")
                 }
             }
@@ -212,7 +246,121 @@ object UnityAdsController {
         interstitial.loadAd()
     }
 
+    private fun preloadLevelPlayRewarded(rawAdUnitId: String) {
+        val adUnitId = rawAdUnitId.trim()
+        if (!isLevelPlayReady || adUnitId.isBlank()) {
+            if (adUnitId.isBlank()) {
+                _rewardedStatus.value = "Enter LevelPlay Rewarded Ad Unit ID."
+                _isRewardedReady.value = false
+            }
+            return
+        }
+        val existing = levelPlayRewardedAd
+        if (existing != null && levelPlayRewardedUnitId == adUnitId) {
+            if (existing.isAdReady) {
+                _rewardedStatus.value = "LevelPlay Rewarded Ready ✓"
+                _isRewardedReady.value = true
+                return
+            }
+        }
+        val rewarded = if (existing != null && levelPlayRewardedUnitId == adUnitId) {
+            existing
+        } else {
+            LevelPlayRewardedAd(adUnitId).also { created ->
+                levelPlayRewardedAd = created
+                levelPlayRewardedUnitId = adUnitId
+                created.setListener(object : LevelPlayRewardedAdListener {
+                    override fun onAdLoaded(adInfo: LevelPlayAdInfo) {
+                        _isRewardedReady.value = true
+                        _rewardedStatus.value = "LevelPlay Rewarded Ready ✓"
+                        if (showLevelPlayRewardedOnLoad) {
+                            showLevelPlayRewardedOnLoad = false
+                            val pendingAct = pendingRewardedActivityRef?.get()
+                            if (pendingAct != null && !pendingAct.isFinishing && created.isAdReady) {
+                                isShowingRewarded = true
+                                levelPlayRewardedGrantedForShow = false
+                                created.showAd(pendingAct)
+                            } else {
+                                isShowingRewarded = false
+                            }
+                        }
+                    }
+
+                    override fun onAdLoadFailed(error: LevelPlayAdError) {
+                        showLevelPlayRewardedOnLoad = false
+                        isShowingRewarded = false
+                        _isRewardedReady.value = false
+                        val err = "${error.errorCode}: ${error.errorMessage}"
+                        _rewardedStatus.value = "LevelPlay Rewarded ($adUnitId): $err"
+                        val msgCb = pendingRewardedMessage
+                        pendingRewardedCompleted = null
+                        pendingRewardedMessage = null
+                        if (msgCb != null) {
+                            mainHandler.post { msgCb("Ad is not ready yet ($err). Try again in a few seconds.") }
+                        }
+                        Log.w(TAG, "LevelPlay rewarded load failed: $err")
+                    }
+
+                    override fun onAdDisplayed(adInfo: LevelPlayAdInfo) {
+                        _isRewardedReady.value = false
+                        _rewardedStatus.value = "Playing Rewarded Ad..."
+                    }
+
+                    override fun onAdRewarded(reward: LevelPlayReward, adInfo: LevelPlayAdInfo) {
+                        levelPlayRewardedGrantedForShow = true
+                        _rewardedStatus.value = "Reward Earned ✓"
+                    }
+
+                    override fun onAdDisplayFailed(error: LevelPlayAdError, adInfo: LevelPlayAdInfo) {
+                        isShowingRewarded = false
+                        _isRewardedReady.value = false
+                        val err = error.errorMessage.ifBlank { "Display failed" }
+                        _rewardedStatus.value = "Rewarded show failed ($err)"
+                        val msgCb = pendingRewardedMessage
+                        pendingRewardedCompleted = null
+                        pendingRewardedMessage = null
+                        if (msgCb != null) {
+                            mainHandler.post { msgCb("Rewarded video failed ($err). Please retry.") }
+                        }
+                        created.loadAd()
+                    }
+
+                    override fun onAdClicked(adInfo: LevelPlayAdInfo) = Unit
+
+                    override fun onAdClosed(adInfo: LevelPlayAdInfo) {
+                        isShowingRewarded = false
+                        _isRewardedReady.value = false
+                        val completedCb = pendingRewardedCompleted
+                        val msgCb = pendingRewardedMessage
+                        val rewarded = levelPlayRewardedGrantedForShow
+                        val amt = pendingRewardedAmountForMsg
+                        pendingRewardedCompleted = null
+                        pendingRewardedMessage = null
+                        levelPlayRewardedGrantedForShow = false
+
+                        if (rewarded) {
+                            _rewardedStatus.value = "Rewarded Ad Completed ✓"
+                            if (completedCb != null) {
+                                mainHandler.post { completedCb() }
+                            }
+                        } else {
+                            _rewardedStatus.value = "Ad skipped before reward"
+                            if (msgCb != null) {
+                                mainHandler.post { msgCb("Watch the full video ad to earn ₹$amt!") }
+                            }
+                        }
+                        created.loadAd()
+                    }
+                })
+            }
+        }
+        _isRewardedReady.value = false
+        _rewardedStatus.value = "Loading LevelPlay Rewarded ($adUnitId)..."
+        rewarded.loadAd()
+    }
+
     private var pendingActivityRef: java.lang.ref.WeakReference<Activity>? = null
+    private var pendingRewardedActivityRef: java.lang.ref.WeakReference<Activity>? = null
 
     private fun initAndPreloadUnityDirect(
         context: Context,
@@ -229,6 +377,7 @@ object UnityAdsController {
                 initializedTestMode = settings.adsTestMode
             }
             preloadInterstitial(settings.unityInterstitialPlacementId)
+            preloadRewarded(settings.unityRewardedPlacementId)
             return
         }
 
@@ -242,7 +391,10 @@ object UnityAdsController {
         _sdkReady.value = false
         _initError.value = null
         _interstitialStatus.value = "Initializing Unity SDK..."
+        _rewardedStatus.value = "Initializing Unity SDK..."
+        _isRewardedReady.value = false
         loadedInterstitialPlacement = null
+        loadedRewardedPlacement = null
 
         UnityAds.initialize(
             context.applicationContext,
@@ -254,7 +406,9 @@ object UnityAdsController {
                     _sdkReady.value = true
                     _initError.value = null
                     _interstitialStatus.value = "SDK Ready — loading video ad..."
+                    _rewardedStatus.value = "SDK Ready — loading rewarded ad..."
                     preloadInterstitial(settings.unityInterstitialPlacementId)
+                    preloadRewarded(settings.unityRewardedPlacementId)
                 }
 
                 override fun onInitializationFailed(
@@ -263,9 +417,11 @@ object UnityAdsController {
                 ) {
                     isInitializing = false
                     _sdkReady.value = false
+                    _isRewardedReady.value = false
                     val errText = message ?: error?.name ?: "Initialization failed"
                     _initError.value = errText
                     _interstitialStatus.value = "SDK Init Failed: $errText"
+                    _rewardedStatus.value = "SDK Init Failed: $errText"
                     Log.w(TAG, "Unity Ads init failed: $error - $message")
                 }
             }
@@ -307,6 +463,63 @@ object UnityAdsController {
                     val errText = message?.takeIf { it.isNotBlank() } ?: error?.name ?: "No fill"
                     _interstitialStatus.value = "Video ($placementId): $errText"
                     Log.w(TAG, "Interstitial preload failed ($placementIdFailed): $error - $message")
+                }
+            }
+        )
+    }
+
+    private fun preloadRewarded(
+        rawPlacementId: String,
+        onLoadedCallback: (() -> Unit)? = null,
+        onFailedCallback: ((String) -> Unit)? = null
+    ) {
+        val placementId = rawPlacementId.trim().ifBlank { "Rewarded_Android" }
+        if (!UnityAds.isInitialized) {
+            onFailedCallback?.invoke("Unity Ads SDK is still initializing.")
+            return
+        }
+        if (loadedRewardedPlacement == placementId) {
+            _isRewardedReady.value = true
+            _rewardedStatus.value = "Rewarded Ad Ready ($placementId) ✓"
+            onLoadedCallback?.invoke()
+            return
+        }
+        if (onLoadedCallback != null) pendingDirectRewardedLoaded = onLoadedCallback
+        if (onFailedCallback != null) pendingDirectRewardedFailed = onFailedCallback
+        if (isLoadingRewarded) return
+        isLoadingRewarded = true
+        _isRewardedReady.value = false
+        _rewardedStatus.value = "Loading rewarded ad ($placementId)..."
+        UnityAds.load(
+            placementId,
+            UnityAdsLoadOptions(),
+            object : IUnityAdsLoadListener {
+                override fun onUnityAdsAdLoaded(placementIdLoaded: String?) {
+                    isLoadingRewarded = false
+                    loadedRewardedPlacement = placementIdLoaded ?: placementId
+                    _isRewardedReady.value = true
+                    _rewardedStatus.value = "Rewarded Ad Ready ($placementId) ✓"
+                    val pendingLoad = pendingDirectRewardedLoaded
+                    pendingDirectRewardedLoaded = null
+                    pendingDirectRewardedFailed = null
+                    pendingLoad?.invoke()
+                }
+
+                override fun onUnityAdsFailedToLoad(
+                    placementIdFailed: String?,
+                    error: UnityAds.UnityAdsLoadError?,
+                    message: String?
+                ) {
+                    isLoadingRewarded = false
+                    loadedRewardedPlacement = null
+                    _isRewardedReady.value = false
+                    val errText = message?.takeIf { it.isNotBlank() } ?: error?.name ?: "No fill"
+                    _rewardedStatus.value = "Rewarded ($placementId): $errText"
+                    val pendingFail = pendingDirectRewardedFailed
+                    pendingDirectRewardedLoaded = null
+                    pendingDirectRewardedFailed = null
+                    pendingFail?.invoke(errText)
+                    Log.w(TAG, "Rewarded preload failed ($placementIdFailed): $error - $message")
                 }
             }
         )
@@ -360,6 +573,121 @@ object UnityAdsController {
             preloadInterstitial(placementId) {
                 launchDirectInterstitial(activity, placementId)
             }
+        }
+    }
+
+    fun showRewardedNow(context: Context, settings: AppSettings) {
+        showRewardedInternal(
+            context = context,
+            settings = settings.copy(adsEnabled = true),
+            onCompleted = {
+                _rewardedStatus.value = "Rewarded Ad Test Completed ✓"
+            },
+            onMessage = { msg ->
+                _rewardedStatus.value = msg
+            }
+        )
+    }
+
+    fun showRewardedForEarn(
+        context: Context,
+        settings: AppSettings,
+        onCompleted: () -> Unit,
+        onMessage: (String) -> Unit
+    ) {
+        if (!settings.adsEnabled || settings.unityGameId.trim().isBlank()) {
+            onMessage("Rewarded Ads are currently disabled by Admin.")
+            return
+        }
+        showRewardedInternal(
+            context = context,
+            settings = settings,
+            onCompleted = onCompleted,
+            onMessage = onMessage
+        )
+    }
+
+    private fun showRewardedInternal(
+        context: Context,
+        settings: AppSettings,
+        onCompleted: () -> Unit,
+        onMessage: (String) -> Unit
+    ) {
+        val keyOrGameId = settings.unityGameId.trim()
+        if (keyOrGameId.isBlank()) {
+            _rewardedStatus.value = "Enter Unity Game ID first."
+            onMessage("Ads are not configured yet.")
+            return
+        }
+        val activity = context.findActivity()
+        if (activity == null) {
+            _rewardedStatus.value = "Activity unavailable."
+            onMessage("Unable to open video ad right now.")
+            return
+        }
+        if (isShowingRewarded) {
+            onMessage("Video ad is already loading or playing.")
+            return
+        }
+        syncAndPreload(context, settings)
+
+        if (isLevelPlayKey(keyOrGameId)) {
+            if (!isLevelPlayReady) {
+                val msg = _initError.value?.let { "LevelPlay Init: $it" }
+                    ?: "Initializing LevelPlay — tap again in 2s..."
+                _rewardedStatus.value = msg
+                onMessage(msg)
+                return
+            }
+            val adUnitId = settings.unityRewardedPlacementId.trim()
+            if (adUnitId.isBlank()) {
+                _rewardedStatus.value = "Enter LevelPlay Rewarded Ad Unit ID."
+                onMessage("Rewarded Ad Unit ID not set by Admin.")
+                return
+            }
+            pendingRewardedCompleted = onCompleted
+            pendingRewardedMessage = onMessage
+            pendingRewardedAmountForMsg = settings.adRewardAmount.coerceAtLeast(1L)
+            levelPlayRewardedGrantedForShow = false
+            val ad = levelPlayRewardedAd
+            if (ad != null && levelPlayRewardedUnitId == adUnitId && ad.isAdReady) {
+                isShowingRewarded = true
+                ad.showAd(activity)
+            } else {
+                pendingRewardedActivityRef = java.lang.ref.WeakReference(activity)
+                showLevelPlayRewardedOnLoad = true
+                preloadLevelPlayRewarded(adUnitId)
+            }
+            return
+        }
+
+        val placementId = settings.unityRewardedPlacementId.trim().ifBlank { "Rewarded_Android" }
+        if (!UnityAds.isInitialized) {
+            val msg = _initError.value?.let { "SDK Init: $it" }
+                ?: "Ad network is starting up — please tap again in 2 seconds."
+            _rewardedStatus.value = msg
+            onMessage(msg)
+            return
+        }
+        if (loadedRewardedPlacement == placementId) {
+            launchDirectRewarded(activity, placementId, settings.adRewardAmount, onCompleted, onMessage)
+        } else {
+            onMessage("Loading rewarded video ad ($placementId)...")
+            preloadRewarded(
+                rawPlacementId = placementId,
+                onLoadedCallback = {
+                    mainHandler.post {
+                        if (!activity.isFinishing && !isShowingRewarded) {
+                            launchDirectRewarded(activity, placementId, settings.adRewardAmount, onCompleted, onMessage)
+                        }
+                    }
+                },
+                onFailedCallback = { errText ->
+                    mainHandler.post {
+                        onMessage("No rewarded ad available right now ($errText). Try again shortly.")
+                    }
+                }
+            )
         }
     }
 
@@ -428,6 +756,62 @@ object UnityAdsController {
                 ) {
                     _interstitialStatus.value = "Video ad completed ($placementId) ✓"
                     preloadInterstitial(placementId)
+                }
+            }
+        )
+    }
+
+    private fun launchDirectRewarded(
+        activity: Activity,
+        placementId: String,
+        rewardAmount: Long,
+        onCompleted: () -> Unit,
+        onMessage: (String) -> Unit
+    ) {
+        isShowingRewarded = true
+        loadedRewardedPlacement = null
+        _isRewardedReady.value = false
+        UnityAds.show(
+            activity,
+            placementId,
+            UnityAdsShowOptions(),
+            object : IUnityAdsShowListener {
+                override fun onUnityAdsShowFailure(
+                    id: String?,
+                    error: UnityAds.UnityAdsShowError?,
+                    message: String?
+                ) {
+                    isShowingRewarded = false
+                    val errText = message?.takeIf { it.isNotBlank() } ?: error?.name ?: "Show failed"
+                    _rewardedStatus.value = "Rewarded show failed ($placementId): $errText"
+                    Log.w(TAG, "Rewarded show failed: $error - $message")
+                    preloadRewarded(placementId)
+                    mainHandler.post {
+                        onMessage("Rewarded video failed ($errText). Please try again.")
+                    }
+                }
+
+                override fun onUnityAdsShowStart(id: String?) {
+                    _rewardedStatus.value = "Playing Rewarded Ad ($placementId)..."
+                }
+
+                override fun onUnityAdsShowClick(id: String?) = Unit
+
+                override fun onUnityAdsShowComplete(
+                    id: String?,
+                    state: UnityAds.UnityAdsShowCompletionState?
+                ) {
+                    isShowingRewarded = false
+                    preloadRewarded(placementId)
+                    if (state == UnityAds.UnityAdsShowCompletionState.COMPLETED) {
+                        _rewardedStatus.value = "Rewarded Ad Completed ($placementId) ✓"
+                        mainHandler.post { onCompleted() }
+                    } else {
+                        _rewardedStatus.value = "Rewarded Ad skipped early"
+                        mainHandler.post {
+                            onMessage("Watch the full video ad to earn ₹${rewardAmount.coerceAtLeast(1L)}!")
+                        }
+                    }
                 }
             }
         )

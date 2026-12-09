@@ -74,6 +74,38 @@
           "type": "string",
           "description": "Optional promotional headline for the active Add Money deposit offer."
         },
+        "adsEnabled": {
+          "type": "boolean",
+          "description": "Whether Unity Ads monetization and rewarded ads are active."
+        },
+        "adsTestMode": {
+          "type": "boolean",
+          "description": "Whether Unity Ads test mode is enabled."
+        },
+        "unityGameId": {
+          "type": "string",
+          "description": "Unity Game ID or LevelPlay App Key."
+        },
+        "unityBannerPlacementId": {
+          "type": "string",
+          "description": "Unity Banner placement ID."
+        },
+        "unityInterstitialPlacementId": {
+          "type": "string",
+          "description": "Unity Interstitial placement ID."
+        },
+        "unityRewardedPlacementId": {
+          "type": "string",
+          "description": "Unity Rewarded Video placement ID."
+        },
+        "adRewardAmount": {
+          "type": "integer",
+          "description": "Bonus INR credited per watched rewarded video ad (0-10)."
+        },
+        "dailyAdLimit": {
+          "type": "integer",
+          "description": "Maximum rewarded video ads a player can claim per 24h (0-20)."
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time",
@@ -81,6 +113,44 @@
         }
       },
       "required": ["upiId", "upiName", "adminPhone", "updatedAt"]
+    },
+    "AdRewardState": {
+      "title": "AdRewardState",
+      "description": "Per-user daily Watch Ad & Earn tracking and cumulative bonus earnings.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player."
+        },
+        "dayStartAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the current 24-hour daily ad window started."
+        },
+        "adsWatchedToday": {
+          "type": "integer",
+          "description": "Number of rewarded ads claimed in the current 24-hour window."
+        },
+        "totalAdsWatched": {
+          "type": "integer",
+          "description": "Lifetime rewarded ads claimed by the player."
+        },
+        "totalAdEarnings": {
+          "type": "integer",
+          "description": "Lifetime bonus INR earned by watching rewarded ads."
+        },
+        "lastRewardAmount": {
+          "type": "integer",
+          "description": "INR bonus amount credited on the most recent claim."
+        },
+        "lastAdRewardAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the most recent ad reward claim."
+        }
+      },
+      "required": ["userId", "dayStartAt", "adsWatchedToday", "totalAdsWatched", "totalAdEarnings", "lastRewardAmount", "lastAdRewardAt"]
     },
     "UserProfile": {
       "title": "UserProfile",

@@ -147,10 +147,16 @@ data class AppSettings(
     val unityGameId: String = "",
     val unityBannerPlacementId: String = "Banner_Android",
     val unityInterstitialPlacementId: String = "Interstitial_Android",
+    val unityRewardedPlacementId: String = "Rewarded_Android",
+    val adRewardAmount: Long = 1L,
+    val dailyAdLimit: Long = 5L,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     val hasActiveDepositOffer: Boolean
         get() = depositBonusPercent in 1L..100L
+
+    val hasWatchAndEarnEnabled: Boolean
+        get() = adsEnabled && unityGameId.isNotBlank() && adRewardAmount > 0L && dailyAdLimit > 0L
 
     fun calculateDepositBonus(amount: Long): Long {
         if (amount <= 0L || depositBonusPercent <= 0L) return 0L
@@ -178,6 +184,34 @@ data class UserProfile(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
+
+@Keep
+@IgnoreExtraProperties
+data class AdRewardState(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val dayStartAt: Timestamp? = null,
+    val adsWatchedToday: Long = 0L,
+    val totalAdsWatched: Long = 0L,
+    val totalAdEarnings: Long = 0L,
+    val lastRewardAmount: Long = 0L,
+    val lastAdRewardAt: Timestamp? = null
+) {
+    fun isNewWindow(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        val startMs = dayStartAt?.toDate()?.time ?: return true
+        return (nowMillis - startMs) >= 86_402_000L
+    }
+
+    fun effectiveAdsWatchedToday(nowMillis: Long = System.currentTimeMillis()): Long {
+        if (isNewWindow(nowMillis)) return 0L
+        return adsWatchedToday.coerceAtLeast(0L)
+    }
+
+    fun millisUntilReset(nowMillis: Long = System.currentTimeMillis()): Long {
+        val startMs = dayStartAt?.toDate()?.time ?: return 0L
+        return (startMs + 86_402_000L - nowMillis).coerceAtLeast(0L)
+    }
+}
 
 @Keep
 @IgnoreExtraProperties

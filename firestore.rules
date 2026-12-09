@@ -51,7 +51,10 @@ service cloud.firestore {
              (!('adsTestMode' in data) || data.adsTestMode is bool) &&
              (!('unityGameId' in data) || (data.unityGameId is string && data.unityGameId.size() <= 32 && (data.unityGameId == '' || data.unityGameId.matches('^[A-Za-z0-9_-]{4,32}$')))) &&
              (!('unityBannerPlacementId' in data) || (data.unityBannerPlacementId is string && data.unityBannerPlacementId.size() <= 60)) &&
-             (!('unityInterstitialPlacementId' in data) || (data.unityInterstitialPlacementId is string && data.unityInterstitialPlacementId.size() <= 60));
+             (!('unityInterstitialPlacementId' in data) || (data.unityInterstitialPlacementId is string && data.unityInterstitialPlacementId.size() <= 60)) &&
+             (!('unityRewardedPlacementId' in data) || (data.unityRewardedPlacementId is string && data.unityRewardedPlacementId.size() <= 60)) &&
+             (!('adRewardAmount' in data) || (data.adRewardAmount is int && data.adRewardAmount >= 0 && data.adRewardAmount <= 10)) &&
+             (!('dailyAdLimit' in data) || (data.dailyAdLimit is int && data.dailyAdLimit >= 0 && data.dailyAdLimit <= 20));
     }
 
     function isValidUserProfile(data) {
@@ -176,6 +179,87 @@ service cloud.firestore {
              (!('boardNumber' in data) || (data.boardNumber is int && data.boardNumber >= 1 && data.boardNumber <= 50));
     }
 
+    function isValidAdRewardState(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.dayStartAt is timestamp &&
+             data.adsWatchedToday is int && data.adsWatchedToday >= 1 && data.adsWatchedToday <= 20 &&
+             data.totalAdsWatched is int && data.totalAdsWatched >= 1 && data.totalAdsWatched <= 1000000 &&
+             data.totalAdEarnings is int && data.totalAdEarnings >= 1 && data.totalAdEarnings <= 10000000 &&
+             data.lastRewardAmount is int && data.lastRewardAmount >= 1 && data.lastRewardAmount <= 10 &&
+             data.lastAdRewardAt is timestamp;
+    }
+
+    function isValidAdRewardWalletIncrement(userId) {
+      let hasPrior = exists(/databases/$(database)/documents/adRewardStates/$(userId));
+      let adAfter = getAfter(/databases/$(database)/documents/adRewardStates/$(userId)).data;
+      return adAfter.userId == userId &&
+             adAfter.lastRewardAmount >= 1 &&
+             adAfter.lastRewardAmount <= 10 &&
+             (!hasPrior
+               ? (adAfter.totalAdsWatched == 1 && adAfter.adsWatchedToday == 1)
+               : (adAfter.lastAdRewardAt > get(/databases/$(database)/documents/adRewardStates/$(userId)).data.lastAdRewardAt &&
+                  adAfter.totalAdsWatched == get(/databases/$(database)/documents/adRewardStates/$(userId)).data.totalAdsWatched + 1)) &&
+             incoming().wallet == existing().wallet + adAfter.lastRewardAmount;
+    }
+
+    function canCreateAdRewardState(userId) {
+      let hasSettings = exists(/databases/$(database)/documents/settings/app);
+      let settings = hasSettings ? get(/databases/$(database)/documents/settings/app).data : {};
+      let rewardAmt = hasSettings ? settings.get('adRewardAmount', 1) : 1;
+      let dailyLim = hasSettings ? settings.get('dailyAdLimit', 5) : 5;
+      let adsOn = !hasSettings || settings.get('adsEnabled', false) == true;
+      return isSignedIn() &&
+             isValidId(userId) &&
+             request.auth.uid == userId &&
+             incoming().userId == request.auth.uid &&
+             incoming().keys().hasAll(['userId', 'dayStartAt', 'adsWatchedToday', 'totalAdsWatched', 'totalAdEarnings', 'lastRewardAmount', 'lastAdRewardAt']) &&
+             incoming().keys().hasOnly(['userId', 'dayStartAt', 'adsWatchedToday', 'totalAdsWatched', 'totalAdEarnings', 'lastRewardAmount', 'lastAdRewardAt']) &&
+             isValidAdRewardState(incoming()) &&
+             incoming().dayStartAt <= request.time &&
+             incoming().lastAdRewardAt <= request.time &&
+             incoming().adsWatchedToday == 1 &&
+             incoming().totalAdsWatched == 1 &&
+             incoming().totalAdEarnings == incoming().lastRewardAmount &&
+             adsOn &&
+             rewardAmt >= 1 &&
+             dailyLim >= 1 &&
+             (!hasSettings || incoming().lastRewardAmount == rewardAmt) &&
+             exists(/databases/$(database)/documents/users/$(userId)) &&
+             getAfter(/databases/$(database)/documents/users/$(userId)).data.wallet == get(/databases/$(database)/documents/users/$(userId)).data.wallet + incoming().lastRewardAmount;
+    }
+
+    function canUpdateAdRewardState(userId) {
+      let hasSettings = exists(/databases/$(database)/documents/settings/app);
+      let settings = hasSettings ? get(/databases/$(database)/documents/settings/app).data : {};
+      let rewardAmt = hasSettings ? settings.get('adRewardAmount', 1) : 1;
+      let dailyLim = hasSettings ? settings.get('dailyAdLimit', 5) : 5;
+      let adsOn = !hasSettings || settings.get('adsEnabled', false) == true;
+      let nextWindow = request.time >= existing().dayStartAt + duration.value(24, 'h');
+      return isSignedIn() &&
+             isValidId(userId) &&
+             request.auth.uid == userId &&
+             incoming().userId == existing().userId &&
+             isValidAdRewardState(incoming()) &&
+             incoming().dayStartAt <= request.time &&
+             incoming().lastAdRewardAt <= request.time &&
+             incoming().diff(existing()).affectedKeys().hasOnly(['dayStartAt', 'adsWatchedToday', 'totalAdsWatched', 'totalAdEarnings', 'lastRewardAmount', 'lastAdRewardAt']) &&
+             request.time >= existing().lastAdRewardAt + duration.value(5, 's') &&
+             adsOn &&
+             rewardAmt >= 1 &&
+             dailyLim >= 1 &&
+             (!hasSettings || incoming().lastRewardAmount == rewardAmt) &&
+             ((nextWindow &&
+               incoming().adsWatchedToday == 1 &&
+               incoming().dayStartAt >= existing().dayStartAt + duration.value(24, 'h')) ||
+              (!nextWindow &&
+               incoming().dayStartAt == existing().dayStartAt &&
+               incoming().adsWatchedToday == existing().adsWatchedToday + 1 &&
+               incoming().adsWatchedToday <= dailyLim)) &&
+             incoming().totalAdsWatched == existing().totalAdsWatched + 1 &&
+             incoming().totalAdEarnings == existing().totalAdEarnings + incoming().lastRewardAmount &&
+             getAfter(/databases/$(database)/documents/users/$(userId)).data.wallet == get(/databases/$(database)/documents/users/$(userId)).data.wallet + incoming().lastRewardAmount;
+    }
+
     function isTournamentBoardSeat(matchId, boardNum, uid) {
       return exists(/databases/$(database)/documents/matches/$(matchId)) &&
              exists(/databases/$(database)/documents/registrations/$(matchId + '_' + uid)) &&
@@ -198,7 +282,7 @@ service cloud.firestore {
       allow create: if isAdmin() &&
                        settingId == 'app' &&
                        incoming().keys().hasAll(['upiId', 'upiName', 'adminPhone', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['upiId', 'upiName', 'adminPhone', 'referralBonus', 'appDownloadUrl', 'withdrawalFeePercent', 'minWithdrawal', 'sponsorTitle', 'sponsorSubtitle', 'sponsorUrl', 'depositBonusPercent', 'depositOfferMinAmount', 'depositOfferLabel', 'adsEnabled', 'adsTestMode', 'unityGameId', 'unityBannerPlacementId', 'unityInterstitialPlacementId', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['upiId', 'upiName', 'adminPhone', 'referralBonus', 'appDownloadUrl', 'withdrawalFeePercent', 'minWithdrawal', 'sponsorTitle', 'sponsorSubtitle', 'sponsorUrl', 'depositBonusPercent', 'depositOfferMinAmount', 'depositOfferLabel', 'adsEnabled', 'adsTestMode', 'unityGameId', 'unityBannerPlacementId', 'unityInterstitialPlacementId', 'unityRewardedPlacementId', 'adRewardAmount', 'dailyAdLimit', 'updatedAt']) &&
                        isValidSettings(incoming()) &&
                        incoming().updatedAt is timestamp &&
                        incoming().updatedAt <= request.time;
@@ -207,7 +291,7 @@ service cloud.firestore {
                        isValidSettings(incoming()) &&
                        incoming().updatedAt is timestamp &&
                        incoming().updatedAt <= request.time &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['upiId', 'upiName', 'adminPhone', 'referralBonus', 'appDownloadUrl', 'withdrawalFeePercent', 'minWithdrawal', 'sponsorTitle', 'sponsorSubtitle', 'sponsorUrl', 'depositBonusPercent', 'depositOfferMinAmount', 'depositOfferLabel', 'adsEnabled', 'adsTestMode', 'unityGameId', 'unityBannerPlacementId', 'unityInterstitialPlacementId', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['upiId', 'upiName', 'adminPhone', 'referralBonus', 'appDownloadUrl', 'withdrawalFeePercent', 'minWithdrawal', 'sponsorTitle', 'sponsorSubtitle', 'sponsorUrl', 'depositBonusPercent', 'depositOfferMinAmount', 'depositOfferLabel', 'adsEnabled', 'adsTestMode', 'unityGameId', 'unityBannerPlacementId', 'unityInterstitialPlacementId', 'unityRewardedPlacementId', 'adRewardAmount', 'dailyAdLimit', 'updatedAt']);
       allow delete: if false;
     }
 
@@ -300,8 +384,19 @@ service cloud.firestore {
                           getAfter(/databases/$(database)/documents/ludoRooms/$(incoming().lastLudoRoomId)).data.prizePaid == true &&
                           getAfter(/databases/$(database)/documents/ludoRooms/$(incoming().lastLudoRoomId)).data.winnerUid == userId &&
                           incoming().wallet == existing().wallet + get(/databases/$(database)/documents/ludoRooms/$(incoming().lastLudoRoomId)).data.prizePool &&
-                          incoming().winningBalance == existing().get('winningBalance', 0) + get(/databases/$(database)/documents/ludoRooms/$(incoming().lastLudoRoomId)).data.prizePool)
+                          incoming().winningBalance == existing().get('winningBalance', 0) + get(/databases/$(database)/documents/ludoRooms/$(incoming().lastLudoRoomId)).data.prizePool) ||
+                         (request.auth.uid == userId &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['wallet', 'updatedAt']) &&
+                          isValidAdRewardWalletIncrement(userId))
                        );
+      allow delete: if false;
+    }
+
+    match /adRewardStates/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if canCreateAdRewardState(userId);
+      allow update: if canUpdateAdRewardState(userId);
       allow delete: if false;
     }
 

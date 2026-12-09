@@ -2247,9 +2247,226 @@ test("Admin can configure Unity Ads settings; non-admin and invalid game IDs are
   await assertSucceeds(aliceDb.collection("settings").doc("app").get());
 });
 
+test("Watch Ad & Earn: first claim credits wallet Bonus only, prevents fast replay, daily overflow, and wallet tampering", async () => {
+  const adminDb = adminContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@test.com", email_verified: true }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@test.com", email_verified: true }).firestore();
 
+  // Seed Alice & Bob profiles and settings with ₹1/ad, max 2/day
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      email: "alice@test.com",
+      ign: "AliceFF",
+      gameUid: "99887766",
+      phone: "9876543210",
+      wallet: 10,
+      winningBalance: 0,
+      createdAt: pastDate(60000),
+      updatedAt: pastDate(60000),
+    });
+    await db.collection("users").doc(BOB_UID).set({
+      userId: BOB_UID,
+      email: "bob@test.com",
+      ign: "BobFF",
+      gameUid: "55443322",
+      phone: "9123456780",
+      wallet: 0,
+      winningBalance: 0,
+      createdAt: pastDate(60000),
+      updatedAt: pastDate(60000),
+    });
+  });
 
+  await assertSucceeds(
+    adminDb.collection("settings").doc("app").set({
+      upiId: "firebattle@upi",
+      upiName: "Firebattle Esports",
+      adminPhone: "9876543210",
+      adsEnabled: true,
+      adsTestMode: false,
+      unityGameId: "800495828",
+      unityBannerPlacementId: "Banner_Android",
+      unityInterstitialPlacementId: "Interstitial_Android",
+      unityRewardedPlacementId: "Rewarded_Android",
+      adRewardAmount: 1,
+      dailyAdLimit: 2,
+      updatedAt: pastDate(50000),
+    })
+  );
 
+  // Invalid reward amount (>10) or daily limit (>20) rejected in settings
+  await assertFails(
+    adminDb.collection("settings").doc("app").update({
+      adRewardAmount: 25,
+      updatedAt: pastDate(45000),
+    })
+  );
+  await assertFails(
+    adminDb.collection("settings").doc("app").update({
+      dailyAdLimit: 50,
+      updatedAt: pastDate(45000),
+    })
+  );
 
+  // Alice cannot inflate adRewardStates without incrementing wallet atomically
+  await assertFails(
+    aliceDb.collection("adRewardStates").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      dayStartAt: pastDate(10000),
+      adsWatchedToday: 1,
+      totalAdsWatched: 1,
+      totalAdEarnings: 1,
+      lastRewardAmount: 1,
+      lastAdRewardAt: pastDate(10000),
+    })
+  );
 
+  // Alice cannot inflate wallet with winningBalance change during ad claim
+  {
+    const batch = aliceDb.batch();
+    batch.set(aliceDb.collection("adRewardStates").doc(ALICE_UID), {
+      userId: ALICE_UID,
+      dayStartAt: pastDate(10000),
+      adsWatchedToday: 1,
+      totalAdsWatched: 1,
+      totalAdEarnings: 1,
+      lastRewardAmount: 1,
+      lastAdRewardAt: pastDate(10000),
+    });
+    batch.update(aliceDb.collection("users").doc(ALICE_UID), {
+      wallet: 11,
+      winningBalance: 1,
+      updatedAt: pastDate(10000),
+    });
+    await assertFails(batch.commit());
+  }
 
+  // Alice cannot spoof reward amount (e.g. 5 instead of configured 1)
+  {
+    const batch = aliceDb.batch();
+    batch.set(aliceDb.collection("adRewardStates").doc(ALICE_UID), {
+      userId: ALICE_UID,
+      dayStartAt: pastDate(10000),
+      adsWatchedToday: 1,
+      totalAdsWatched: 1,
+      totalAdEarnings: 5,
+      lastRewardAmount: 5,
+      lastAdRewardAt: pastDate(10000),
+    });
+    batch.update(aliceDb.collection("users").doc(ALICE_UID), {
+      wallet: 15,
+      updatedAt: pastDate(10000),
+    });
+    await assertFails(batch.commit());
+  }
+
+  // Valid 1st claim (created with lastAdRewardAt 10s ago so 2nd claim can immediately test cooldown / subsequent claim)
+  {
+    const claimTime = pastDate(10000);
+    const batch = aliceDb.batch();
+    batch.set(aliceDb.collection("adRewardStates").doc(ALICE_UID), {
+      userId: ALICE_UID,
+      dayStartAt: claimTime,
+      adsWatchedToday: 1,
+      totalAdsWatched: 1,
+      totalAdEarnings: 1,
+      lastRewardAmount: 1,
+      lastAdRewardAt: claimTime,
+    });
+    batch.update(aliceDb.collection("users").doc(ALICE_UID), {
+      wallet: 11,
+      updatedAt: claimTime,
+    });
+    await assertSucceeds(batch.commit());
+  }
+
+  // Valid 2nd claim (> 5s after 10s ago) reaches dailyAdLimit = 2
+  {
+    const secondTime = pastDate(1000);
+    const batch = aliceDb.batch();
+    batch.update(aliceDb.collection("adRewardStates").doc(ALICE_UID), {
+      adsWatchedToday: 2,
+      totalAdsWatched: 2,
+      totalAdEarnings: 2,
+      lastRewardAmount: 1,
+      lastAdRewardAt: secondTime,
+    });
+    batch.update(aliceDb.collection("users").doc(ALICE_UID), {
+      wallet: 12,
+      updatedAt: secondTime,
+    });
+    await assertSucceeds(batch.commit());
+  }
+
+  // Fast replay < 5s later (even if limit were higher) or exceeding dailyAdLimit = 2 MUST fail
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("settings").doc("app").update({
+      dailyAdLimit: 5,
+    });
+  });
+  // Bob claims with recent timestamp (<5s) -> next immediate claim must fail cooldown
+  {
+    const recent = pastDate(500);
+    const batch = bobDb.batch();
+    batch.set(bobDb.collection("adRewardStates").doc(BOB_UID), {
+      userId: BOB_UID,
+      dayStartAt: recent,
+      adsWatchedToday: 1,
+      totalAdsWatched: 1,
+      totalAdEarnings: 1,
+      lastRewardAmount: 1,
+      lastAdRewardAt: recent,
+    });
+    batch.update(bobDb.collection("users").doc(BOB_UID), {
+      wallet: 1,
+      updatedAt: recent,
+    });
+    await assertSucceeds(batch.commit());
+
+    const tooFast = pastDate(100);
+    const fastBatch = bobDb.batch();
+    fastBatch.update(bobDb.collection("adRewardStates").doc(BOB_UID), {
+      adsWatchedToday: 2,
+      totalAdsWatched: 2,
+      totalAdEarnings: 2,
+      lastRewardAmount: 1,
+      lastAdRewardAt: tooFast,
+    });
+    fastBatch.update(bobDb.collection("users").doc(BOB_UID), {
+      wallet: 2,
+      updatedAt: tooFast,
+    });
+    await assertFails(fastBatch.commit());
+  }
+
+  // Daily limit cap check: set limit back to 2 -> Alice's 3rd ad today MUST fail
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("settings").doc("app").update({
+      dailyAdLimit: 2,
+    });
+    await ctx.firestore().collection("adRewardStates").doc(ALICE_UID).update({
+      lastAdRewardAt: pastDate(10000),
+    });
+  });
+  {
+    const thirdBatch = aliceDb.batch();
+    thirdBatch.update(aliceDb.collection("adRewardStates").doc(ALICE_UID), {
+      adsWatchedToday: 3,
+      totalAdsWatched: 3,
+      totalAdEarnings: 3,
+      lastRewardAmount: 1,
+      lastAdRewardAt: pastDate(500),
+    });
+    thirdBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
+      wallet: 13,
+      updatedAt: pastDate(500),
+    });
+    await assertFails(thirdBatch.commit());
+  }
+
+  // Bob cannot read or modify Alice's adRewardStates
+  await assertFails(bobDb.collection("adRewardStates").doc(ALICE_UID).get());
+  await assertFails(aliceDb.collection("adRewardStates").get());
+});

@@ -326,6 +326,7 @@ private fun AuthenticatedArenaShell(
     val depositsState by playerViewModel.myDepositsState.collectAsStateWithLifecycle()
     val withdrawalsState by playerViewModel.myWithdrawalsState.collectAsStateWithLifecycle()
     val referralsState by playerViewModel.myReferralsState.collectAsStateWithLifecycle()
+    val adRewardState by playerViewModel.adRewardState.collectAsStateWithLifecycle()
     val playerBusy by playerViewModel.isBusy.collectAsStateWithLifecycle()
 
     var currentMode by rememberSaveable { mutableStateOf(AppMode.PLAYER) }
@@ -880,6 +881,7 @@ private fun AuthenticatedArenaShell(
                                 depositsState = depositsState,
                                 withdrawalsState = withdrawalsState,
                                 referralsState = referralsState,
+                                adRewardState = (adRewardState as? UiState.Success)?.data,
                                 ludoViewModel = ludoViewModel,
                                 showLudoArena = showLudoArena,
                                 onSetShowLudoArena = { showLudoArena = it },
@@ -905,6 +907,9 @@ private fun AuthenticatedArenaShell(
                                         onConsumeReferralDeepLink()
                                         onSuccess()
                                     }
+                                },
+                                onClaimWatchedAdReward = {
+                                    playerViewModel.claimWatchedAdReward()
                                 },
                                 onUpdateProfile = { ign, gameUid, phone, onSuccess ->
                                     playerViewModel.saveProfile(ign, gameUid, phone, isExisting = true, onSuccess = onSuccess)
