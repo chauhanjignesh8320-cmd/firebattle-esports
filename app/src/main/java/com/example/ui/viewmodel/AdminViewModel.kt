@@ -8,12 +8,14 @@ import com.example.data.firebase.FirebattleRepository
 import com.example.data.firebase.LudoRepository
 import com.example.data.model.AppInstall
 import com.example.data.model.AppSettings
+import com.example.data.model.AppTask
 import com.example.data.model.DepositRequest
 import com.example.data.model.LudoRoom
 import com.example.data.model.LudoRoomStatus
 import com.example.data.model.MatchRegistration
 import com.example.data.model.MatchStatus
 import com.example.data.model.OwnerPayout
+import com.example.data.model.TaskClaim
 import com.example.data.model.TournamentMatch
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
@@ -72,7 +74,9 @@ data class AdminSettingsDraft(
     val spinEnabled: Boolean = true,
     val dailyFreeSpinsText: String = "1",
     val dailyAdSpinsText: String = "2",
-    val spinMaxRewardText: String = "10"
+    val spinMaxRewardText: String = "10",
+    val tasksEnabled: Boolean = true,
+    val offerwallUrl: String = ""
 )
 
 class AdminViewModel(
@@ -161,6 +165,14 @@ class AdminViewModel(
     val ownerPayoutsState: StateFlow<UiState<List<OwnerPayout>>> = repository.observeOwnerPayouts(currentUserId)
         .toUiState("owner payouts")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
+
+    val allAppTasksState: StateFlow<UiState<List<AppTask>>> = repository.observeAllAppTasks(currentUserId)
+        .toUiState("app tasks")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
+
+    val allTaskClaimsState: StateFlow<UiState<List<TaskClaim>>> = repository.observeAllTaskClaims(currentUserId)
+        .toUiState("task claims")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
 
     val tournamentBoardsByMatchState: StateFlow<Map<String, List<LudoRoom>>> =
         (ludoRepository?.observeAllTournamentBoards(currentUserId) ?: flowOf(emptyList()))
@@ -498,8 +510,78 @@ class AdminViewModel(
                 spinEnabled = draft.spinEnabled,
                 dailyFreeSpins = freeSpins,
                 dailyAdSpins = adSpins,
-                spinMaxReward = spinMax
+                spinMaxReward = spinMax,
+                tasksEnabled = draft.tasksEnabled,
+                offerwallUrl = draft.offerwallUrl
             )
+        }
+    }
+
+    fun createAppTask(
+        title: String,
+        description: String,
+        actionUrl: String,
+        rewardBonusText: String,
+        proofHint: String,
+        badge: String,
+        onSuccess: () -> Unit = {}
+    ) {
+        val rewardBonus = rewardBonusText.trim().toLongOrNull()
+        if (rewardBonus == null || rewardBonus !in 1L..500L) {
+            _events.tryEmit("Enter a valid player bonus reward between ₹1 and ₹500.")
+            return
+        }
+        runAction("Partner App Offer '$title' published live!") {
+            repository.createAppTask(
+                title = title,
+                description = description,
+                actionUrl = actionUrl,
+                rewardBonus = rewardBonus,
+                proofHint = proofHint,
+                badge = badge
+            ).also {
+                if (it.isSuccess) onSuccess()
+            }
+        }
+    }
+
+    fun toggleAppTaskActive(task: AppTask) {
+        val next = !task.active
+        val label = if (next) "activated" else "paused"
+        runAction("${task.title} $label.") {
+            repository.toggleAppTaskActive(task.id, next)
+        }
+    }
+
+    fun deleteAppTask(taskId: String) {
+        runAction("Partner App Offer deleted.") {
+            repository.deleteAppTask(taskId)
+        }
+    }
+
+    fun approveTaskClaim(claim: TaskClaim, note: String = "") {
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val result = repository.approveTaskClaimAtomic(claim, note)
+                result.fold(
+                    onSuccess = { bonus ->
+                        _events.tryEmit("✅ ₹$bonus Bonus credited to ${claim.ign} for ${claim.taskTitle}!")
+                    },
+                    onFailure = { err ->
+                        _events.tryEmit(err.localizedMessage ?: "Failed to approve task claim.")
+                    }
+                )
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun rejectTaskClaim(claimId: String, note: String = "") {
+        runAction("Task claim marked Rejected.") {
+            repository.rejectTaskClaim(claimId, note)
         }
     }
 

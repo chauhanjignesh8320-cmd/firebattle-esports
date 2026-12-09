@@ -71,13 +71,16 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.AdRewardState
 import com.example.data.model.AppSettings
+import com.example.data.model.AppTask
 import com.example.data.model.DailyBonusState
 import com.example.data.model.GameTitle
 import com.example.data.model.LudoRoom
 import com.example.data.model.MatchRegistration
+import com.example.data.model.TaskClaim
 import com.example.data.model.TournamentMatch
 import com.example.data.model.UserProfile
 import com.example.ui.components.DailyCheckInStreakCard
+import com.example.ui.components.InstallEarnTasksCard
 import com.example.ui.components.LuckySpinWheelDialog
 import com.example.ui.components.SpinWheelPromoCard
 import com.example.ui.theme.ArenaInkDark
@@ -131,6 +134,8 @@ fun PlayerHomeArenaSection(
     myRegistrations: List<MatchRegistration>,
     adRewardState: AdRewardState? = null,
     dailyBonusState: DailyBonusState? = null,
+    activeTasks: List<AppTask> = emptyList(),
+    myTaskClaims: List<TaskClaim> = emptyList(),
     isBusy: Boolean = false,
     activeLudoBoards: List<LudoRoom> = emptyList(),
     onOpenLudoBoard: (LudoRoom) -> Unit = {},
@@ -142,6 +147,7 @@ fun PlayerHomeArenaSection(
     onClaimWatchedAdReward: () -> Unit = {},
     onClaimDailyCheckIn: () -> Unit = {},
     onClaimSpinReward: (Long, Boolean) -> Unit = { _, _ -> },
+    onSubmitTaskClaim: (AppTask, String, () -> Unit) -> Unit = { _, _, _ -> },
     onCopyFeedback: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -406,6 +412,20 @@ fun PlayerHomeArenaSection(
                     onOpenWheel = { showSpinWheelDialog = true }
                 )
             }
+        }
+
+        // 2d. Partner App Install & Registration Tasks + Offerwall
+        item {
+            InstallEarnTasksCard(
+                profile = profile,
+                settings = settings,
+                activeTasks = activeTasks,
+                myClaims = myTaskClaims,
+                isBusy = isBusy,
+                darkTheme = true,
+                onSubmitClaim = onSubmitTaskClaim,
+                onFeedback = onCopyFeedback
+            )
         }
 
         // 3. Hero Promo Banner Slider + Dot Indicators

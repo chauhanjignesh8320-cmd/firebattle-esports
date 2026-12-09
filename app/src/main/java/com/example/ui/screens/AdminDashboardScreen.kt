@@ -101,6 +101,7 @@ import com.example.ads.UnityAdsController
 import com.example.data.model.AdminTab
 import com.example.data.model.AppInstall
 import com.example.data.model.AppSettings
+import com.example.data.model.AppTask
 import com.example.data.model.CUSTOM_DOMAIN_URL
 import com.example.data.model.DEFAULT_APP_DOWNLOAD_URL
 import com.example.data.model.DepositRequest
@@ -109,11 +110,13 @@ import com.example.data.model.LEGACY_VERCEL_URL
 import com.example.data.model.LudoRoom
 import com.example.data.model.MatchRegistration
 import com.example.data.model.OwnerPayout
+import com.example.data.model.TaskClaim
 import com.example.data.model.TournamentMatch
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.model.WithdrawalRequest
 import com.example.notifications.AdminNotificationHelper
+import com.example.ui.components.AdminTasksAndClaimsSection
 import com.example.ui.components.AdminUpiQrPreviewCard
 import com.example.ui.components.EmptyArenaState
 import com.example.ui.components.ErrorBannerCard
@@ -151,6 +154,8 @@ fun AdminDashboardScreen(
     appInstallsState: UiState<List<AppInstall>>,
     apkDownloadsCount: Long?,
     settingsState: UiState<AppSettings>,
+    appTasksState: UiState<List<AppTask>> = UiState.Success(emptyList()),
+    taskClaimsState: UiState<List<TaskClaim>> = UiState.Success(emptyList()),
     isBusy: Boolean,
     openDepositsTrigger: Int = 0,
     openLudoTrigger: Int = 0,
@@ -168,6 +173,11 @@ fun AdminDashboardScreen(
     onRejectWithdrawal: (WithdrawalRequest) -> Unit,
     onAdjustUserWallet: (UserProfile, String, Boolean, () -> Unit) -> Unit,
     onSaveSettings: (AdminSettingsDraft) -> Unit,
+    onCreateAppTask: (String, String, String, String, String, String, () -> Unit) -> Unit = { _, _, _, _, _, _, _ -> },
+    onToggleAppTask: (AppTask) -> Unit = {},
+    onDeleteAppTask: (String) -> Unit = {},
+    onApproveTaskClaim: (TaskClaim) -> Unit = {},
+    onRejectTaskClaim: (String) -> Unit = {},
     onWithdrawOwnerProfit: (amountText: String, upiId: String, note: String, availableProfit: Long, onSuccess: () -> Unit) -> Unit,
     onPayMatchReward: (
         matchId: String,
@@ -211,6 +221,7 @@ fun AdminDashboardScreen(
 
     val pendingDepositsCount = (depositsState as? UiState.Success)?.data?.count { it.status == "Pending" } ?: 0
     val pendingWithdrawalsCount = (withdrawalsState as? UiState.Success)?.data?.count { it.status == "Pending" } ?: 0
+    val pendingTaskClaimsCount = (taskClaimsState as? UiState.Success)?.data?.count { it.status == "Pending" } ?: 0
 
     BoxWithConstraints(
         modifier = modifier
@@ -236,7 +247,8 @@ fun AdminDashboardScreen(
                                     tab = tab,
                                     pendingDeposits = pendingDepositsCount,
                                     pendingWithdrawals = pendingWithdrawalsCount,
-                                    waitingLudoPlayers = waitingLudoRooms.size
+                                    waitingLudoPlayers = waitingLudoRooms.size,
+                                    pendingTaskClaims = pendingTaskClaimsCount
                                 )
                             },
                             label = { Text(adminTabLabel(tab), maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -272,6 +284,8 @@ fun AdminDashboardScreen(
                         appInstallsState = appInstallsState,
                         apkDownloadsCount = apkDownloadsCount,
                         settingsState = settingsState,
+                        appTasksState = appTasksState,
+                        taskClaimsState = taskClaimsState,
                         isBusy = isBusy,
                         onRefreshApkDownloads = onRefreshApkDownloads,
                         onJoinLudoTable = onJoinLudoTable,
@@ -286,6 +300,11 @@ fun AdminDashboardScreen(
                         onRejectWithdrawal = onRejectWithdrawal,
                         onRequestWalletAdjust = { userToAdjustWallet = it },
                         onSaveSettings = onSaveSettings,
+                        onCreateAppTask = onCreateAppTask,
+                        onToggleAppTask = onToggleAppTask,
+                        onDeleteAppTask = onDeleteAppTask,
+                        onApproveTaskClaim = onApproveTaskClaim,
+                        onRejectTaskClaim = onRejectTaskClaim,
                         onOpenProfitWithdraw = { showProfitWithdrawDialog = true },
                         onRequestPayPlayer = { match, reg -> rewardTarget = match to reg },
                         modifier = Modifier.widthIn(max = 860.dp)
@@ -311,7 +330,8 @@ fun AdminDashboardScreen(
                                         tab = tab,
                                         pendingDeposits = pendingDepositsCount,
                                         pendingWithdrawals = pendingWithdrawalsCount,
-                                        waitingLudoPlayers = waitingLudoRooms.size
+                                        waitingLudoPlayers = waitingLudoRooms.size,
+                                        pendingTaskClaims = pendingTaskClaimsCount
                                     )
                                 },
                                 label = {
@@ -350,6 +370,8 @@ fun AdminDashboardScreen(
                     appInstallsState = appInstallsState,
                     apkDownloadsCount = apkDownloadsCount,
                     settingsState = settingsState,
+                    appTasksState = appTasksState,
+                    taskClaimsState = taskClaimsState,
                     isBusy = isBusy,
                     onRefreshApkDownloads = onRefreshApkDownloads,
                     onJoinLudoTable = onJoinLudoTable,
@@ -364,6 +386,11 @@ fun AdminDashboardScreen(
                     onRejectWithdrawal = onRejectWithdrawal,
                     onRequestWalletAdjust = { userToAdjustWallet = it },
                     onSaveSettings = onSaveSettings,
+                    onCreateAppTask = onCreateAppTask,
+                    onToggleAppTask = onToggleAppTask,
+                    onDeleteAppTask = onDeleteAppTask,
+                    onApproveTaskClaim = onApproveTaskClaim,
+                    onRejectTaskClaim = onRejectTaskClaim,
                     onOpenProfitWithdraw = { showProfitWithdrawDialog = true },
                     onRequestPayPlayer = { match, reg -> rewardTarget = match to reg },
                     modifier = Modifier.padding(innerPadding)
@@ -545,6 +572,8 @@ private fun AdminTabBody(
     appInstallsState: UiState<List<AppInstall>>,
     apkDownloadsCount: Long?,
     settingsState: UiState<AppSettings>,
+    appTasksState: UiState<List<AppTask>>,
+    taskClaimsState: UiState<List<TaskClaim>>,
     isBusy: Boolean,
     onRefreshApkDownloads: () -> Unit,
     onJoinLudoTable: (LudoRoom) -> Unit,
@@ -559,6 +588,11 @@ private fun AdminTabBody(
     onRejectWithdrawal: (WithdrawalRequest) -> Unit,
     onRequestWalletAdjust: (UserProfile) -> Unit,
     onSaveSettings: (AdminSettingsDraft) -> Unit,
+    onCreateAppTask: (String, String, String, String, String, String, () -> Unit) -> Unit,
+    onToggleAppTask: (AppTask) -> Unit,
+    onDeleteAppTask: (String) -> Unit,
+    onApproveTaskClaim: (TaskClaim) -> Unit,
+    onRejectTaskClaim: (String) -> Unit,
     onOpenProfitWithdraw: () -> Unit,
     onRequestPayPlayer: (TournamentMatch, MatchRegistration) -> Unit,
     modifier: Modifier = Modifier
@@ -805,6 +839,18 @@ private fun AdminTabBody(
             }
 
             AdminTab.SETTINGS -> {
+                item {
+                    AdminTasksAndClaimsSection(
+                        appTasksState = appTasksState,
+                        taskClaimsState = taskClaimsState,
+                        isBusy = isBusy,
+                        onCreateTask = onCreateAppTask,
+                        onToggleTaskActive = onToggleAppTask,
+                        onDeleteTask = onDeleteAppTask,
+                        onApproveClaim = onApproveTaskClaim,
+                        onRejectClaim = onRejectTaskClaim
+                    )
+                }
                 item {
                     val settings = (settingsState as? UiState.Success)?.data ?: AppSettings()
                     AdminSettingsCard(
@@ -1725,6 +1771,12 @@ private fun AdminSettingsCard(
     var spinMaxReward by rememberSaveable(initialSettings.spinMaxReward) {
         mutableStateOf(initialSettings.spinMaxReward.toString())
     }
+    var tasksEnabled by rememberSaveable(initialSettings.tasksEnabled) {
+        mutableStateOf(initialSettings.tasksEnabled)
+    }
+    var offerwallUrl by rememberSaveable(initialSettings.offerwallUrl) {
+        mutableStateOf(initialSettings.offerwallUrl)
+    }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = EmeraldWin,
@@ -2426,6 +2478,65 @@ private fun AdminSettingsCard(
                 }
             }
 
+            Text(
+                text = "Install & Earn Tasks & Offerwall (CPA Affiliate Revenue)",
+                style = MaterialTheme.typography.titleMedium,
+                color = EmeraldWin,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+            Surface(
+                color = ArenaSlateSurface,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, if (tasksEnabled) EmeraldWin.copy(alpha = 0.55f) else ArenaSlateBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Show Install & Earn Tasks Section",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Lets players install partner apps & register for Bonus cash.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = tasksEnabled,
+                            onCheckedChange = { tasksEnabled = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = ArenaObsidian,
+                                checkedTrackColor = EmeraldWin
+                            ),
+                            modifier = Modifier.testTag("settings_tasks_enabled_switch")
+                        )
+                    }
+                    OutlinedTextField(
+                        value = offerwallUrl,
+                        onValueChange = { offerwallUrl = it.take(350) },
+                        label = { Text("Offerwall URL (Optional, supports {USER_ID})") },
+                        placeholder = { Text("https://offerwall-network.com/wall?uid={USER_ID}", color = TextMuted) },
+                        singleLine = true,
+                        colors = fieldColors,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_offerwall_url_input")
+                    )
+                }
+            }
+
             Button(
                 onClick = {
                     onSave(
@@ -2457,7 +2568,9 @@ private fun AdminSettingsCard(
                             spinEnabled = spinEnabled,
                             dailyFreeSpinsText = dailyFreeSpins,
                             dailyAdSpinsText = dailyAdSpins,
-                            spinMaxRewardText = spinMaxReward
+                            spinMaxRewardText = spinMaxReward,
+                            tasksEnabled = tasksEnabled,
+                            offerwallUrl = offerwallUrl
                         )
                     )
                 },
@@ -2488,7 +2601,8 @@ private fun AdminTabIcon(
     tab: AdminTab,
     pendingDeposits: Int,
     pendingWithdrawals: Int,
-    waitingLudoPlayers: Int
+    waitingLudoPlayers: Int,
+    pendingTaskClaims: Int = 0
 ) {
     val icon = when (tab) {
         AdminTab.MATCHES -> Icons.Filled.EmojiEvents
@@ -2501,6 +2615,7 @@ private fun AdminTabIcon(
         AdminTab.MATCHES -> waitingLudoPlayers
         AdminTab.DEPOSITS -> pendingDeposits
         AdminTab.WITHDRAWALS -> pendingWithdrawals
+        AdminTab.SETTINGS -> pendingTaskClaims
         else -> 0
     }
     if (badgeCount > 0) {

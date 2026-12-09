@@ -61,7 +61,9 @@ service cloud.firestore {
              (!('spinEnabled' in data) || data.spinEnabled is bool) &&
              (!('dailyFreeSpins' in data) || (data.dailyFreeSpins is int && data.dailyFreeSpins >= 0 && data.dailyFreeSpins <= 5)) &&
              (!('dailyAdSpins' in data) || (data.dailyAdSpins is int && data.dailyAdSpins >= 0 && data.dailyAdSpins <= 10)) &&
-             (!('spinMaxReward' in data) || (data.spinMaxReward is int && data.spinMaxReward >= 1 && data.spinMaxReward <= 50));
+             (!('spinMaxReward' in data) || (data.spinMaxReward is int && data.spinMaxReward >= 1 && data.spinMaxReward <= 50)) &&
+             (!('tasksEnabled' in data) || data.tasksEnabled is bool) &&
+             (!('offerwallUrl' in data) || (data.offerwallUrl is string && data.offerwallUrl.size() <= 350 && (data.offerwallUrl == '' || data.offerwallUrl.matches('^https?://.*'))));
     }
 
     function isValidUserProfile(data) {
@@ -150,6 +152,30 @@ service cloud.firestore {
              data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.deviceModel is string && data.deviceModel.size() >= 1 && data.deviceModel.size() <= 80 &&
              data.appVersion is string && data.appVersion.size() >= 1 && data.appVersion.size() <= 30;
+    }
+
+    function isValidAppTask(data) {
+      return data.title is string && data.title.size() >= 2 && data.title.size() <= 80 &&
+             data.description is string && data.description.size() >= 4 && data.description.size() <= 240 &&
+             data.actionUrl is string && data.actionUrl.size() >= 8 && data.actionUrl.size() <= 300 && data.actionUrl.matches('^https?://.*') &&
+             data.rewardBonus is int && data.rewardBonus >= 1 && data.rewardBonus <= 500 &&
+             (!('proofHint' in data) || (data.proofHint is string && data.proofHint.size() <= 80)) &&
+             (!('badge' in data) || (data.badge is string && data.badge.size() <= 30)) &&
+             data.active is bool &&
+             data.approvedCount is int && data.approvedCount >= 0 && data.approvedCount <= 10000000 &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128;
+    }
+
+    function isValidTaskClaim(data) {
+      return data.taskId is string && isValidId(data.taskId) &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.ign is string && data.ign.size() >= 2 && data.ign.size() <= 30 &&
+             data.phone is string && data.phone.matches('^[0-9]{10}$') &&
+             data.taskTitle is string && data.taskTitle.size() >= 2 && data.taskTitle.size() <= 80 &&
+             data.rewardBonus is int && data.rewardBonus >= 1 && data.rewardBonus <= 500 &&
+             data.proofText is string && data.proofText.size() >= 3 && data.proofText.size() <= 120 &&
+             (data.status == 'Pending' || data.status == 'Approved' || data.status == 'Rejected') &&
+             (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 100));
     }
 
     function isValidLudoTokens(tokens) {
@@ -448,7 +474,7 @@ service cloud.firestore {
       allow create: if isAdmin() &&
                        settingId == 'app' &&
                        incoming().keys().hasAll(['upiId', 'upiName', 'adminPhone', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['upiId', 'upiName', 'adminPhone', 'referralBonus', 'appDownloadUrl', 'withdrawalFeePercent', 'minWithdrawal', 'sponsorTitle', 'sponsorSubtitle', 'sponsorUrl', 'depositBonusPercent', 'depositOfferMinAmount', 'depositOfferLabel', 'adsEnabled', 'adsTestMode', 'unityGameId', 'unityBannerPlacementId', 'unityInterstitialPlacementId', 'unityRewardedPlacementId', 'adRewardAmount', 'dailyAdLimit', 'dailyStreakEnabled', 'dailyStreakBaseReward', 'dailyStreakDay7Reward', 'spinEnabled', 'dailyFreeSpins', 'dailyAdSpins', 'spinMaxReward', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['upiId', 'upiName', 'adminPhone', 'referralBonus', 'appDownloadUrl', 'withdrawalFeePercent', 'minWithdrawal', 'sponsorTitle', 'sponsorSubtitle', 'sponsorUrl', 'depositBonusPercent', 'depositOfferMinAmount', 'depositOfferLabel', 'adsEnabled', 'adsTestMode', 'unityGameId', 'unityBannerPlacementId', 'unityInterstitialPlacementId', 'unityRewardedPlacementId', 'adRewardAmount', 'dailyAdLimit', 'dailyStreakEnabled', 'dailyStreakBaseReward', 'dailyStreakDay7Reward', 'spinEnabled', 'dailyFreeSpins', 'dailyAdSpins', 'spinMaxReward', 'tasksEnabled', 'offerwallUrl', 'updatedAt']) &&
                        isValidSettings(incoming()) &&
                        incoming().updatedAt is timestamp &&
                        incoming().updatedAt <= request.time;
@@ -457,7 +483,7 @@ service cloud.firestore {
                        isValidSettings(incoming()) &&
                        incoming().updatedAt is timestamp &&
                        incoming().updatedAt <= request.time &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['upiId', 'upiName', 'adminPhone', 'referralBonus', 'appDownloadUrl', 'withdrawalFeePercent', 'minWithdrawal', 'sponsorTitle', 'sponsorSubtitle', 'sponsorUrl', 'depositBonusPercent', 'depositOfferMinAmount', 'depositOfferLabel', 'adsEnabled', 'adsTestMode', 'unityGameId', 'unityBannerPlacementId', 'unityInterstitialPlacementId', 'unityRewardedPlacementId', 'adRewardAmount', 'dailyAdLimit', 'dailyStreakEnabled', 'dailyStreakBaseReward', 'dailyStreakDay7Reward', 'spinEnabled', 'dailyFreeSpins', 'dailyAdSpins', 'spinMaxReward', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['upiId', 'upiName', 'adminPhone', 'referralBonus', 'appDownloadUrl', 'withdrawalFeePercent', 'minWithdrawal', 'sponsorTitle', 'sponsorSubtitle', 'sponsorUrl', 'depositBonusPercent', 'depositOfferMinAmount', 'depositOfferLabel', 'adsEnabled', 'adsTestMode', 'unityGameId', 'unityBannerPlacementId', 'unityInterstitialPlacementId', 'unityRewardedPlacementId', 'adRewardAmount', 'dailyAdLimit', 'dailyStreakEnabled', 'dailyStreakBaseReward', 'dailyStreakDay7Reward', 'spinEnabled', 'dailyFreeSpins', 'dailyAdSpins', 'spinMaxReward', 'tasksEnabled', 'offerwallUrl', 'updatedAt']);
       allow delete: if false;
     }
 
@@ -926,6 +952,77 @@ service cloud.firestore {
                           ))
                        );
       allow delete: if false;
+    }
+
+    match /appTasks/{taskId} {
+      allow get: if isSignedIn() && isValidId(taskId);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.active == true);
+      allow create: if isAdmin() &&
+                       isValidId(taskId) &&
+                       incoming().createdBy == request.auth.uid &&
+                       incoming().approvedCount == 0 &&
+                       incoming().keys().hasAll(['title', 'description', 'actionUrl', 'rewardBonus', 'active', 'approvedCount', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['title', 'description', 'actionUrl', 'rewardBonus', 'proofHint', 'badge', 'active', 'approvedCount', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       isValidAppTask(incoming()) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow update: if isAdmin() &&
+                       isValidId(taskId) &&
+                       isValidAppTask(incoming()) &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'actionUrl', 'rewardBonus', 'proofHint', 'badge', 'active', 'approvedCount', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(taskId);
+    }
+
+    match /taskClaims/{claimId} {
+      allow get: if isSignedIn() && isValidId(claimId) && (
+                    isAdmin() ||
+                    (resource == null && claimId.matches('^.*_' + request.auth.uid + '$')) ||
+                    (resource != null && resource.data.userId == request.auth.uid)
+                  );
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(claimId) &&
+                       claimId == incoming().taskId + '_' + request.auth.uid &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'Pending' &&
+                       incoming().get('adminNote', '') == '' &&
+                       incoming().keys().hasAll(['taskId', 'userId', 'ign', 'phone', 'taskTitle', 'rewardBonus', 'proofText', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['taskId', 'userId', 'ign', 'phone', 'taskTitle', 'rewardBonus', 'proofText', 'status', 'adminNote', 'createdAt', 'updatedAt']) &&
+                       isValidTaskClaim(incoming()) &&
+                       exists(/databases/$(database)/documents/appTasks/$(incoming().taskId)) &&
+                       get(/databases/$(database)/documents/appTasks/$(incoming().taskId)).data.active == true &&
+                       incoming().rewardBonus == get(/databases/$(database)/documents/appTasks/$(incoming().taskId)).data.rewardBonus &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow update: if isSignedIn() &&
+                       isValidId(claimId) &&
+                       isValidTaskClaim(incoming()) &&
+                       incoming().taskId == existing().taskId &&
+                       incoming().userId == existing().userId &&
+                       incoming().taskTitle == existing().taskTitle &&
+                       incoming().rewardBonus == existing().rewardBonus &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       (
+                         (isAdmin() &&
+                          existing().status == 'Pending' &&
+                          (incoming().status == 'Approved' || incoming().status == 'Rejected') &&
+                          incoming().ign == existing().ign &&
+                          incoming().phone == existing().phone &&
+                          incoming().proofText == existing().proofText &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt'])) ||
+                         (request.auth.uid == existing().userId &&
+                          existing().status == 'Rejected' &&
+                          incoming().status == 'Pending' &&
+                          incoming().get('adminNote', '') == '' &&
+                          exists(/databases/$(database)/documents/appTasks/$(existing().taskId)) &&
+                          get(/databases/$(database)/documents/appTasks/$(existing().taskId)).data.active == true &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['ign', 'phone', 'proofText', 'status', 'adminNote', 'updatedAt']))
+                       );
+      allow delete: if isAdmin() && isValidId(claimId);
     }
   }
 }

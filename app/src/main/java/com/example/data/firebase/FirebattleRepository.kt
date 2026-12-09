@@ -5,6 +5,7 @@ import com.example.R
 import com.example.data.model.AdRewardState
 import com.example.data.model.AppInstall
 import com.example.data.model.AppSettings
+import com.example.data.model.AppTask
 import com.example.data.model.DailyBonusState
 import com.example.data.model.DEFAULT_APP_DOWNLOAD_URL
 import com.example.data.model.LEGACY_APK_DOWNLOAD_URL
@@ -15,6 +16,7 @@ import com.example.data.model.MatchRegistration
 import com.example.data.model.MatchStatus
 import com.example.data.model.OwnerPayout
 import com.example.data.model.ReferralRecord
+import com.example.data.model.TaskClaim
 import com.example.data.model.TournamentMatch
 import com.example.data.model.UserProfile
 import com.example.data.model.WithdrawalRequest
@@ -170,6 +172,12 @@ class FirebattleRepository(
                     } else {
                         parsed.spinMaxReward.coerceIn(1L, 50L)
                     }
+                    val resolvedTasksEnabled = if (snapshot.exists() && !snapshot.contains("tasksEnabled")) {
+                        true
+                    } else {
+                        parsed.tasksEnabled
+                    }
+                    val resolvedOfferwallUrl = parsed.offerwallUrl.trim()
                     parsed.copy(
                         appDownloadUrl = resolvedUrl,
                         withdrawalFeePercent = resolvedFee,
@@ -183,7 +191,9 @@ class FirebattleRepository(
                         spinEnabled = resolvedSpinEnabled,
                         dailyFreeSpins = resolvedFreeSpins,
                         dailyAdSpins = resolvedAdSpins,
-                        spinMaxReward = resolvedSpinMax
+                        spinMaxReward = resolvedSpinMax,
+                        tasksEnabled = resolvedTasksEnabled,
+                        offerwallUrl = resolvedOfferwallUrl
                     )
                 }
                 .catch { error -> handleStreamError(error, OperationType.GET, path, uid) }
@@ -383,6 +393,60 @@ class FirebattleRepository(
                 .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(OwnerPayout::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                }
+                .catch { error -> handleStreamError(error, OperationType.LIST, path, uid) }
+        )
+    }
+
+    fun observeActiveAppTasks(uid: String): Flow<List<AppTask>> = flow {
+        val path = "appTasks"
+        emitAll(
+            db.collection("appTasks")
+                .whereEqualTo("active", true)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(AppTask::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                }
+                .catch { error -> handleStreamError(error, OperationType.LIST, path, uid) }
+        )
+    }
+
+    fun observeAllAppTasks(uid: String): Flow<List<AppTask>> = flow {
+        val path = "appTasks"
+        emitAll(
+            db.collection("appTasks")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(AppTask::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                }
+                .catch { error -> handleStreamError(error, OperationType.LIST, path, uid) }
+        )
+    }
+
+    fun observeMyTaskClaims(uid: String): Flow<List<TaskClaim>> = flow {
+        val path = "taskClaims"
+        emitAll(
+            db.collection("taskClaims")
+                .whereEqualTo("userId", uid)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(TaskClaim::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.updatedAt ?: it.createdAt ?: Timestamp(0, 0) }
+                }
+                .catch { error -> handleStreamError(error, OperationType.LIST, path, uid) }
+        )
+    }
+
+    fun observeAllTaskClaims(uid: String): Flow<List<TaskClaim>> = flow {
+        val path = "taskClaims"
+        emitAll(
+            db.collection("taskClaims")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(TaskClaim::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                         .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
                 }
                 .catch { error -> handleStreamError(error, OperationType.LIST, path, uid) }
@@ -898,6 +962,8 @@ class FirebattleRepository(
                         "dailyFreeSpins" to 1L,
                         "dailyAdSpins" to 2L,
                         "spinMaxReward" to 10L,
+                        "tasksEnabled" to true,
+                        "offerwallUrl" to "",
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
@@ -1694,7 +1760,9 @@ class FirebattleRepository(
         spinEnabled: Boolean = true,
         dailyFreeSpins: Long = 1L,
         dailyAdSpins: Long = 2L,
-        spinMaxReward: Long = 10L
+        spinMaxReward: Long = 10L,
+        tasksEnabled: Boolean = true,
+        offerwallUrl: String = ""
     ): Result<Unit> {
         val cleanUpiId = upiId.trim()
         val cleanUpiName = upiName.trim()
@@ -1708,6 +1776,7 @@ class FirebattleRepository(
         val cleanBannerId = unityBannerPlacementId.trim().ifBlank { "Banner_Android" }
         val cleanInterstitialId = unityInterstitialPlacementId.trim().ifBlank { "Interstitial_Android" }
         val cleanRewardedId = unityRewardedPlacementId.trim().ifBlank { "Rewarded_Android" }
+        val cleanOfferwallUrl = offerwallUrl.trim()
         val path = "settings/app"
         return try {
             requireUserId()
@@ -1754,6 +1823,13 @@ class FirebattleRepository(
             require(dailyFreeSpins in 0L..5L) { "Daily free spins must be between 0 and 5." }
             require(dailyAdSpins in 0L..10L) { "Daily ad spins must be between 0 and 10." }
             require(spinMaxReward in 1L..50L) { "Spin wheel max reward must be ₹1 to ₹50." }
+            require(
+                cleanOfferwallUrl.isEmpty() ||
+                    (cleanOfferwallUrl.length <= 350 &&
+                        (cleanOfferwallUrl.startsWith("https://") || cleanOfferwallUrl.startsWith("http://")))
+            ) {
+                "Offerwall URL must start with https:// or http:// (max 350 chars)."
+            }
 
             db.collection("settings").document("app").set(
                 mapOf(
@@ -1785,6 +1861,8 @@ class FirebattleRepository(
                     "dailyFreeSpins" to dailyFreeSpins,
                     "dailyAdSpins" to dailyAdSpins,
                     "spinMaxReward" to spinMaxReward,
+                    "tasksEnabled" to tasksEnabled,
+                    "offerwallUrl" to cleanOfferwallUrl,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -1793,6 +1871,252 @@ class FirebattleRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun createAppTask(
+        title: String,
+        description: String,
+        actionUrl: String,
+        rewardBonus: Long,
+        proofHint: String = "",
+        badge: String = "HOT"
+    ): Result<Unit> {
+        val cleanTitle = title.trim()
+        val cleanDesc = description.trim()
+        val cleanUrl = actionUrl.trim()
+        val cleanHint = proofHint.trim().take(80)
+        val cleanBadge = badge.trim().uppercase().take(30)
+        var path = "appTasks"
+        return try {
+            val uid = requireUserId()
+            require(cleanTitle.length in 2..80) { "App offer title must be 2 to 80 characters." }
+            require(cleanDesc.length in 4..240) { "Offer instructions must be 4 to 240 characters." }
+            require(
+                cleanUrl.length in 8..300 &&
+                    (cleanUrl.startsWith("https://") || cleanUrl.startsWith("http://"))
+            ) {
+                "Partner tracking link must start with https:// or http:// (max 300 chars)."
+            }
+            require(rewardBonus in 1L..500L) { "Player bonus reward must be ₹1 to ₹500." }
+
+            val docRef = db.collection("appTasks").document()
+            path = docRef.path
+            docRef.set(
+                mapOf(
+                    "title" to cleanTitle,
+                    "description" to cleanDesc,
+                    "actionUrl" to cleanUrl,
+                    "rewardBonus" to rewardBonus,
+                    "proofHint" to cleanHint,
+                    "badge" to cleanBadge,
+                    "active" to true,
+                    "approvedCount" to 0L,
+                    "createdBy" to uid,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleAppTaskActive(taskId: String, active: Boolean): Result<Unit> {
+        val path = "appTasks/$taskId"
+        return try {
+            requireUserId()
+            require(taskId.isNotBlank()) { "Task ID missing." }
+            db.collection("appTasks").document(taskId).update(
+                mapOf(
+                    "active" to active,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteAppTask(taskId: String): Result<Unit> {
+        val path = "appTasks/$taskId"
+        return try {
+            requireUserId()
+            require(taskId.isNotBlank()) { "Task ID missing." }
+            db.collection("appTasks").document(taskId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun submitTaskClaimAtomic(
+        task: AppTask,
+        profile: UserProfile,
+        proofText: String
+    ): Result<Unit> {
+        val cleanProof = proofText.trim()
+        val claimId = "${task.id}_${profile.userId}"
+        val path = "taskClaims/$claimId"
+        return try {
+            val uid = requireUserId()
+            check(uid == profile.userId) { "Signed-in user changed; refusing task claim." }
+            require(task.id.isNotBlank() && task.active) { "This offer is no longer active." }
+            require(cleanProof.length in 3..120) {
+                "Enter registration proof (3–120 characters, e.g. registered mobile or username)."
+            }
+
+            val claimRef = db.collection("taskClaims").document(claimId)
+            val taskRef = db.collection("appTasks").document(task.id)
+            db.runTransaction { tx ->
+                val taskSnap = tx.get(taskRef)
+                if (!taskSnap.exists() || !(taskSnap.getBoolean("active") ?: false)) {
+                    throw IllegalStateException("This partner app offer is paused or removed.")
+                }
+                val liveTitle = (taskSnap.getString("title") ?: task.title).take(80)
+                val liveReward = (taskSnap.getLong("rewardBonus") ?: task.rewardBonus).coerceIn(1L, 500L)
+                val existingSnap = tx.get(claimRef)
+
+                if (!existingSnap.exists()) {
+                    tx.set(
+                        claimRef,
+                        mapOf(
+                            "taskId" to task.id,
+                            "userId" to uid,
+                            "ign" to profile.ign,
+                            "phone" to profile.phone,
+                            "taskTitle" to liveTitle,
+                            "rewardBonus" to liveReward,
+                            "proofText" to cleanProof,
+                            "status" to "Pending",
+                            "adminNote" to "",
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                } else {
+                    val prevStatus = existingSnap.getString("status") ?: ""
+                    when (prevStatus) {
+                        "Approved" -> throw IllegalStateException("You already earned ₹$liveReward for this app!")
+                        "Pending" -> throw IllegalStateException("Your proof is already pending Admin verification.")
+                        "Rejected" -> {
+                            tx.update(
+                                claimRef,
+                                mapOf(
+                                    "ign" to profile.ign,
+                                    "phone" to profile.phone,
+                                    "proofText" to cleanProof,
+                                    "status" to "Pending",
+                                    "adminNote" to "",
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
+                            )
+                        }
+                        else -> throw IllegalStateException("Unsupported claim status.")
+                    }
+                }
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun approveTaskClaimAtomic(claim: TaskClaim, note: String = ""): Result<Long> {
+        val cleanNote = note.trim().take(100)
+        val path = "taskClaims/${claim.id}"
+        return try {
+            requireUserId()
+            require(claim.id.isNotBlank() && claim.userId.isNotBlank()) { "Invalid task claim record." }
+
+            val claimRef = db.collection("taskClaims").document(claim.id)
+            val userRef = db.collection("users").document(claim.userId)
+            val taskRef = db.collection("appTasks").document(claim.taskId)
+
+            val credited = db.runTransaction { tx ->
+                val claimSnap = tx.get(claimRef)
+                val userSnap = tx.get(userRef)
+                val taskSnap = if (claim.taskId.isNotBlank()) tx.get(taskRef) else null
+
+                if (!claimSnap.exists()) throw IllegalStateException("Task claim not found.")
+                if (!userSnap.exists()) throw IllegalStateException("Player account not found.")
+                if (claimSnap.getString("status") != "Pending") {
+                    throw IllegalStateException("Task claim already processed.")
+                }
+
+                val rewardBonus = (claimSnap.getLong("rewardBonus") ?: claim.rewardBonus).coerceIn(1L, 500L)
+                val currentWallet = userSnap.getLong("wallet") ?: 0L
+                val updatedWallet = (currentWallet + rewardBonus).coerceAtMost(10_000_000L)
+
+                tx.update(
+                    claimRef,
+                    mapOf(
+                        "status" to "Approved",
+                        "adminNote" to cleanNote.ifBlank { "Verified & ₹$rewardBonus Bonus Credited" },
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.update(
+                    userRef,
+                    mapOf(
+                        "wallet" to updatedWallet,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                if (taskSnap != null && taskSnap.exists()) {
+                    val prevApproved = (taskSnap.getLong("approvedCount") ?: 0L).coerceAtLeast(0L)
+                    tx.update(
+                        taskRef,
+                        mapOf(
+                            "approvedCount" to (prevApproved + 1L),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                rewardBonus
+            }.await()
+            Result.success(credited)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun rejectTaskClaim(claimId: String, note: String = ""): Result<Unit> {
+        val cleanNote = note.trim().take(100)
+        val path = "taskClaims/$claimId"
+        return try {
+            requireUserId()
+            require(claimId.isNotBlank()) { "Task claim ID missing." }
+            db.collection("taskClaims").document(claimId).update(
+                mapOf(
+                    "status" to "Rejected",
+                    "adminNote" to cleanNote.ifBlank { "Registration not verified. Re-check & retry." },
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }

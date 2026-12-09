@@ -134,6 +134,14 @@
           "type": "integer",
           "description": "Maximum INR bonus wedge on the Lucky Spin wheel (1-50)."
         },
+        "tasksEnabled": {
+          "type": "boolean",
+          "description": "Whether Install & Earn partner app tasks are enabled."
+        },
+        "offerwallUrl": {
+          "type": "string",
+          "description": "Optional partner Offerwall web URL (supports {USER_ID} macro)."
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time",
@@ -678,6 +686,50 @@
         "hostTokens", "guestTokens", "lastAction", "winnerUid", "winnerIgn",
         "forfeitByUid", "prizePaid", "createdAt", "updatedAt"
       ]
+    },
+    "AppTask": {
+      "title": "AppTask",
+      "description": "Partner app install & registration CPA offer managed by admin.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Offer app or campaign title." },
+        "description": { "type": "string", "description": "Step-by-step install and registration instructions." },
+        "actionUrl": { "type": "string", "description": "Affiliate/Play Store tracking URL opened by players." },
+        "rewardBonus": { "type": "integer", "description": "INR bonus credited on claim approval (1-500)." },
+        "proofHint": { "type": "string", "description": "Hint telling player what proof to submit (e.g. Registered mobile)." },
+        "badge": { "type": "string", "description": "Short tag like HOT, NEW, or FAST PAY." },
+        "active": { "type": "boolean", "description": "Whether the offer is live for players." },
+        "approvedCount": { "type": "integer", "description": "Number of verified player completions." },
+        "createdBy": { "type": "string", "description": "Admin UID who created this offer." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Offer creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Latest offer update timestamp." }
+      },
+      "required": [
+        "title", "description", "actionUrl", "rewardBonus", "active",
+        "approvedCount", "createdBy", "createdAt", "updatedAt"
+      ]
+    },
+    "TaskClaim": {
+      "title": "TaskClaim",
+      "description": "Player proof claim for a partner app install & registration task.",
+      "type": "object",
+      "properties": {
+        "taskId": { "type": "string", "description": "Target AppTask document ID." },
+        "userId": { "type": "string", "description": "Claimant player Firebase Auth UID." },
+        "ign": { "type": "string", "description": "Player IGN." },
+        "phone": { "type": "string", "description": "Player 10-digit phone number." },
+        "taskTitle": { "type": "string", "description": "Snapshot of offer title." },
+        "rewardBonus": { "type": "integer", "description": "INR bonus snapshot locked at task reward." },
+        "proofText": { "type": "string", "description": "Registered mobile/username/ref submitted by player." },
+        "status": { "type": "string", "enum": ["Pending", "Approved", "Rejected"], "description": "Verification status." },
+        "adminNote": { "type": "string", "description": "Optional admin review note." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Claim creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Latest status update timestamp." }
+      },
+      "required": [
+        "taskId", "userId", "ign", "phone", "taskTitle", "rewardBonus",
+        "proofText", "status", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -732,6 +784,14 @@
     "/dailyBonusStates/{userId}": {
       "schema": { "$ref": "#/entities/DailyBonusState" },
       "description": "Per-user daily check-in streak and Lucky Spin state."
+    },
+    "/appTasks/{taskId}": {
+      "schema": { "$ref": "#/entities/AppTask" },
+      "description": "Partner app install & registration offers managed by admin."
+    },
+    "/taskClaims/{claimId}": {
+      "schema": { "$ref": "#/entities/TaskClaim" },
+      "description": "Player verification claims keyed by {taskId}_{userId}."
     }
   }
 }

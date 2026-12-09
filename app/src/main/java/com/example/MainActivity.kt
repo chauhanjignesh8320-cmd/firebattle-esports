@@ -328,6 +328,8 @@ private fun AuthenticatedArenaShell(
     val referralsState by playerViewModel.myReferralsState.collectAsStateWithLifecycle()
     val adRewardState by playerViewModel.adRewardState.collectAsStateWithLifecycle()
     val dailyBonusState by playerViewModel.dailyBonusState.collectAsStateWithLifecycle()
+    val activeTasksState by playerViewModel.activeTasksState.collectAsStateWithLifecycle()
+    val myTaskClaimsState by playerViewModel.myTaskClaimsState.collectAsStateWithLifecycle()
     val playerBusy by playerViewModel.isBusy.collectAsStateWithLifecycle()
 
     var currentMode by rememberSaveable { mutableStateOf(AppMode.PLAYER) }
@@ -752,6 +754,8 @@ private fun AuthenticatedArenaShell(
                             val allAppInstalls by adminViewModel.allAppInstallsState.collectAsStateWithLifecycle()
                             val apkDownloadsCount by adminViewModel.apkDownloadsCount.collectAsStateWithLifecycle()
                             val adminSettings by adminViewModel.settingsState.collectAsStateWithLifecycle()
+                            val allAppTasks by adminViewModel.allAppTasksState.collectAsStateWithLifecycle()
+                            val allTaskClaims by adminViewModel.allTaskClaimsState.collectAsStateWithLifecycle()
                             val adminBusy by adminViewModel.isBusy.collectAsStateWithLifecycle()
 
                             AdminDashboardScreen(
@@ -767,6 +771,8 @@ private fun AuthenticatedArenaShell(
                                 appInstallsState = allAppInstalls,
                                 apkDownloadsCount = apkDownloadsCount,
                                 settingsState = adminSettings,
+                                appTasksState = allAppTasks,
+                                taskClaimsState = allTaskClaims,
                                 isBusy = adminBusy,
                                 openDepositsTrigger = adminDepositsTabTrigger,
                                 openLudoTrigger = adminLudoTabTrigger,
@@ -844,6 +850,21 @@ private fun AuthenticatedArenaShell(
                                 onSaveSettings = { draft ->
                                     adminViewModel.saveSettings(draft)
                                 },
+                                onCreateAppTask = { title, desc, url, rewardText, hint, badge, onSuccess ->
+                                    adminViewModel.createAppTask(title, desc, url, rewardText, hint, badge, onSuccess)
+                                },
+                                onToggleAppTask = { task ->
+                                    adminViewModel.toggleAppTaskActive(task)
+                                },
+                                onDeleteAppTask = { taskId ->
+                                    adminViewModel.deleteAppTask(taskId)
+                                },
+                                onApproveTaskClaim = { claim ->
+                                    adminViewModel.approveTaskClaim(claim)
+                                },
+                                onRejectTaskClaim = { claimId ->
+                                    adminViewModel.rejectTaskClaim(claimId)
+                                },
                                 onWithdrawOwnerProfit = { amountText, upiId, note, availableProfit, onSuccess ->
                                     adminViewModel.withdrawOwnerProfit(
                                         amountText = amountText,
@@ -884,6 +905,8 @@ private fun AuthenticatedArenaShell(
                                 referralsState = referralsState,
                                 adRewardState = (adRewardState as? UiState.Success)?.data,
                                 dailyBonusState = (dailyBonusState as? UiState.Success)?.data,
+                                activeTasks = (activeTasksState as? UiState.Success)?.data.orEmpty(),
+                                myTaskClaims = (myTaskClaimsState as? UiState.Success)?.data.orEmpty(),
                                 ludoViewModel = ludoViewModel,
                                 showLudoArena = showLudoArena,
                                 onSetShowLudoArena = { showLudoArena = it },
@@ -918,6 +941,9 @@ private fun AuthenticatedArenaShell(
                                 },
                                 onClaimSpinReward = { prize, isAdSpin ->
                                     playerViewModel.claimSpinReward(prize, isAdSpin)
+                                },
+                                onSubmitTaskClaim = { task, proofText, onSuccess ->
+                                    playerViewModel.submitTaskClaim(task, profile, proofText, onSuccess)
                                 },
                                 onUpdateProfile = { ign, gameUid, phone, onSuccess ->
                                     playerViewModel.saveProfile(ign, gameUid, phone, isExisting = true, onSuccess = onSuccess)

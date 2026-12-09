@@ -157,6 +157,8 @@ data class AppSettings(
     val dailyFreeSpins: Long = 1L,
     val dailyAdSpins: Long = 2L,
     val spinMaxReward: Long = 10L,
+    val tasksEnabled: Boolean = true,
+    val offerwallUrl: String = "",
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     val hasActiveDepositOffer: Boolean
@@ -193,6 +195,22 @@ data class AppSettings(
             maxOf(1L, (maxR * 7L) / 10L),
             maxR
         )
+    }
+
+    val hasOfferwallConfigured: Boolean
+        get() {
+            val trimmed = offerwallUrl.trim()
+            return trimmed.startsWith("https://") || trimmed.startsWith("http://")
+        }
+
+    fun resolvedOfferwallUrl(userId: String): String {
+        val raw = offerwallUrl.trim()
+        if (raw.isEmpty()) return ""
+        val encoded = android.net.Uri.encode(userId.trim())
+        return raw
+            .replace("{USER_ID}", encoded)
+            .replace("{UID}", encoded)
+            .replace("[USER_ID]", encoded)
     }
 
     fun calculateDepositBonus(amount: Long): Long {
@@ -463,4 +481,38 @@ data class AppInstall(
     val appVersion: String = "",
     @ServerTimestamp val firstSeenAt: Timestamp? = null,
     @ServerTimestamp val lastActiveAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class AppTask(
+    @DocumentId val id: String = "",
+    val title: String = "",
+    val description: String = "",
+    val actionUrl: String = "",
+    val rewardBonus: Long = 0L,
+    val proofHint: String = "",
+    val badge: String = "",
+    val active: Boolean = true,
+    val approvedCount: Long = 0L,
+    val createdBy: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class TaskClaim(
+    @DocumentId val id: String = "",
+    val taskId: String = "",
+    val userId: String = "",
+    val ign: String = "",
+    val phone: String = "",
+    val taskTitle: String = "",
+    val rewardBonus: Long = 0L,
+    val proofText: String = "",
+    val status: String = "Pending",
+    val adminNote: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
 )

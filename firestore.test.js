@@ -2785,3 +2785,209 @@ test("Daily Check-in Streak & Lucky Spin: enforces 20h check-in, Day 7 reward, 4
   await assertFails(aliceDb.collection("dailyBonusStates").get());
 });
 
+test("Install & Earn Tasks: admin manages offers, players submit proof claims & get atomic bonus approval", async () => {
+  const adminDb = adminContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  // Seed Alice & Bob profiles
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      email: "alice@example.com",
+      ign: "AliceFF",
+      gameUid: "111222",
+      phone: "9876543210",
+      wallet: 10,
+      winningBalance: 0,
+      createdAt: pastDate(60000),
+      updatedAt: pastDate(60000),
+    });
+    await db.collection("users").doc(BOB_UID).set({
+      userId: BOB_UID,
+      email: "bob@example.com",
+      ign: "BobFF",
+      gameUid: "333444",
+      phone: "9876543211",
+      wallet: 5,
+      winningBalance: 0,
+      createdAt: pastDate(60000),
+      updatedAt: pastDate(60000),
+    });
+  });
+
+  // Admin can save settings with tasksEnabled + offerwallUrl macro
+  await assertSucceeds(
+    adminDb.collection("settings").doc("app").set({
+      upiId: "owner@upi",
+      upiName: "Firebattle",
+      adminPhone: "9999999999",
+      tasksEnabled: true,
+      offerwallUrl: "https://offers.example.com/wall?uid={USER_ID}",
+      updatedAt: pastDate(5000),
+    })
+  );
+
+  // Invalid offerwallUrl scheme MUST fail
+  await assertFails(
+    adminDb.collection("settings").doc("app").update({
+      offerwallUrl: "ftp://bad-scheme.com",
+      updatedAt: pastDate(4000),
+    })
+  );
+
+  // Player CANNOT create an AppTask
+  await assertFails(
+    aliceDb.collection("appTasks").doc("task_fake").set({
+      title: "Fake App",
+      description: "Install and register",
+      actionUrl: "https://example.com/app",
+      rewardBonus: 20,
+      proofHint: "Registered Phone",
+      badge: "NEW",
+      active: true,
+      approvedCount: 0,
+      createdBy: ALICE_UID,
+      createdAt: pastDate(4000),
+      updatedAt: pastDate(4000),
+    })
+  );
+
+  // Admin creates an active task and a paused task
+  await assertSucceeds(
+    adminDb.collection("appTasks").doc("task_1").set({
+      title: "Partner Cash App",
+      description: "Install app, sign up with mobile & verify OTP",
+      actionUrl: "https://partner.example.com/install?ref=firebattle",
+      rewardBonus: 15,
+      proofHint: "Registered mobile last 4 digits or username",
+      badge: "HOT",
+      active: true,
+      approvedCount: 0,
+      createdBy: ADMIN_UID,
+      createdAt: pastDate(4000),
+      updatedAt: pastDate(4000),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("appTasks").doc("task_paused").set({
+      title: "Paused Offer",
+      description: "Temporarily paused partner campaign",
+      actionUrl: "https://partner.example.com/paused",
+      rewardBonus: 25,
+      proofHint: "Order ID",
+      badge: "PAUSED",
+      active: false,
+      approvedCount: 0,
+      createdBy: ADMIN_UID,
+      createdAt: pastDate(4000),
+      updatedAt: pastDate(4000),
+    })
+  );
+
+  // Player can list active tasks, cannot list inactive tasks unfiltered
+  await assertSucceeds(aliceDb.collection("appTasks").where("active", "==", true).get());
+  await assertFails(aliceDb.collection("appTasks").get());
+
+  // Player cannot submit claim for paused task
+  await assertFails(
+    aliceDb.collection("taskClaims").doc(`task_paused_${ALICE_UID}`).set({
+      taskId: "task_paused",
+      userId: ALICE_UID,
+      ign: "AliceFF",
+      phone: "9876543210",
+      taskTitle: "Paused Offer",
+      rewardBonus: 25,
+      proofText: "Reg 9876",
+      status: "Pending",
+      adminNote: "",
+      createdAt: pastDate(3000),
+      updatedAt: pastDate(3000),
+    })
+  );
+
+  // Player cannot spoof rewardBonus higher than task.rewardBonus
+  await assertFails(
+    aliceDb.collection("taskClaims").doc(`task_1_${ALICE_UID}`).set({
+      taskId: "task_1",
+      userId: ALICE_UID,
+      ign: "AliceFF",
+      phone: "9876543210",
+      taskTitle: "Partner Cash App",
+      rewardBonus: 200,
+      proofText: "Mobile 3210",
+      status: "Pending",
+      adminNote: "",
+      createdAt: pastDate(3000),
+      updatedAt: pastDate(3000),
+    })
+  );
+
+  // Valid Pending claim creation by Alice
+  await assertSucceeds(
+    aliceDb.collection("taskClaims").doc(`task_1_${ALICE_UID}`).set({
+      taskId: "task_1",
+      userId: ALICE_UID,
+      ign: "AliceFF",
+      phone: "9876543210",
+      taskTitle: "Partner Cash App",
+      rewardBonus: 15,
+      proofText: "Registered mobile 3210",
+      status: "Pending",
+      adminNote: "",
+      createdAt: pastDate(3000),
+      updatedAt: pastDate(3000),
+    })
+  );
+
+  // Cross-user isolation on claims: Bob cannot read or list all claims, only his own
+  await assertFails(bobDb.collection("taskClaims").doc(`task_1_${ALICE_UID}`).get());
+  await assertFails(bobDb.collection("taskClaims").get());
+  await assertSucceeds(aliceDb.collection("taskClaims").where("userId", "==", ALICE_UID).get());
+
+  // Player cannot self-approve claim
+  await assertFails(
+    aliceDb.collection("taskClaims").doc(`task_1_${ALICE_UID}`).update({
+      status: "Approved",
+      updatedAt: pastDate(2000),
+    })
+  );
+
+  // Admin rejects claim first with note, then Alice retries with updated proof
+  await assertSucceeds(
+    adminDb.collection("taskClaims").doc(`task_1_${ALICE_UID}`).update({
+      status: "Rejected",
+      adminNote: "Wrong mobile digits, enter full username",
+      updatedAt: pastDate(2500),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("taskClaims").doc(`task_1_${ALICE_UID}`).update({
+      proofText: "Username alice_pro_99",
+      status: "Pending",
+      adminNote: "",
+      updatedAt: pastDate(2000),
+    })
+  );
+
+  // Admin approves claim atomically: claim Approved + Alice wallet +15 + task approvedCount +1
+  const approveBatch = adminDb.batch();
+  const approveTime = pastDate(1000);
+  approveBatch.update(adminDb.collection("taskClaims").doc(`task_1_${ALICE_UID}`), {
+    status: "Approved",
+    adminNote: "Verified partner registration",
+    updatedAt: approveTime,
+  });
+  approveBatch.update(adminDb.collection("users").doc(ALICE_UID), {
+    wallet: 25,
+    updatedAt: approveTime,
+  });
+  approveBatch.update(adminDb.collection("appTasks").doc("task_1"), {
+    approvedCount: 1,
+    updatedAt: approveTime,
+  });
+  await assertSucceeds(approveBatch.commit());
+});
+
+

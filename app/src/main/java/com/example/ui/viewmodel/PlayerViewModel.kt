@@ -10,10 +10,12 @@ import com.example.data.firebase.PhonePeGatewayClient
 import com.example.data.firebase.PhonePeVerifyResult
 import com.example.data.model.AdRewardState
 import com.example.data.model.AppSettings
+import com.example.data.model.AppTask
 import com.example.data.model.DailyBonusState
 import com.example.data.model.DepositRequest
 import com.example.data.model.MatchRegistration
 import com.example.data.model.ReferralRecord
+import com.example.data.model.TaskClaim
 import com.example.data.model.TournamentMatch
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
@@ -106,6 +108,14 @@ class PlayerViewModel(
     val dailyBonusState: StateFlow<UiState<DailyBonusState?>> = repository.observeDailyBonusState(currentUserId)
         .toUiState("daily bonus")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(null))
+
+    val activeTasksState: StateFlow<UiState<List<AppTask>>> = repository.observeActiveAppTasks(currentUserId)
+        .toUiState("app tasks")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
+
+    val myTaskClaimsState: StateFlow<UiState<List<TaskClaim>>> = repository.observeMyTaskClaims(currentUserId)
+        .toUiState("task claims")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
 
     private var referralCodeEnsured = false
     private var installHeartbeatRecorded = false
@@ -232,6 +242,19 @@ class PlayerViewModel(
                 )
             } finally {
                 _isBusy.value = false
+            }
+        }
+    }
+
+    fun submitTaskClaim(
+        task: AppTask,
+        profile: UserProfile,
+        proofText: String,
+        onSuccess: () -> Unit = {}
+    ) {
+        runAction("Proof submitted for ${task.title}! Admin will verify & credit ₹${task.rewardBonus} Bonus.") {
+            repository.submitTaskClaimAtomic(task, profile, proofText).also {
+                if (it.isSuccess) onSuccess()
             }
         }
     }

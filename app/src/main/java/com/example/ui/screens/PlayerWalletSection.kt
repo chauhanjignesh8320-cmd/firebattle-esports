@@ -81,13 +81,16 @@ import com.example.R
 import com.example.ads.UnityAdsController
 import com.example.data.model.AdRewardState
 import com.example.data.model.AppSettings
+import com.example.data.model.AppTask
 import com.example.data.model.DailyBonusState
 import com.example.data.model.DepositRequest
 import com.example.data.model.MatchRegistration
+import com.example.data.model.TaskClaim
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.model.WithdrawalRequest
 import com.example.ui.components.DailyCheckInStreakCard
+import com.example.ui.components.InstallEarnTasksCard
 import com.example.ui.components.LuckySpinWheelDialog
 import com.example.ui.components.SpinWheelPromoCard
 import com.example.ui.components.StatusBadge
@@ -139,6 +142,8 @@ fun PlayerWalletSection(
     registrationsState: UiState<List<MatchRegistration>>,
     adRewardState: AdRewardState? = null,
     dailyBonusState: DailyBonusState? = null,
+    activeTasks: List<AppTask> = emptyList(),
+    myTaskClaims: List<TaskClaim> = emptyList(),
     isBusy: Boolean,
     onBackToHome: () -> Unit,
     onSubmitDeposit: (String, String, () -> Unit) -> Unit,
@@ -148,6 +153,7 @@ fun PlayerWalletSection(
     onClaimWatchedAdReward: () -> Unit = {},
     onClaimDailyCheckIn: () -> Unit = {},
     onClaimSpinReward: (Long, Boolean) -> Unit = { _, _ -> },
+    onSubmitTaskClaim: (AppTask, String, () -> Unit) -> Unit = { _, _, _ -> },
     onCopyFeedback: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -174,7 +180,8 @@ fun PlayerWalletSection(
         deposits,
         adRewardState?.totalAdEarnings,
         dailyBonusState?.totalStreakEarnings,
-        dailyBonusState?.totalSpinEarnings
+        dailyBonusState?.totalSpinEarnings,
+        myTaskClaims
     ) {
         val winningBal = profile.winningBalance.coerceIn(0L, profile.wallet)
         val nonWinning = (profile.wallet - winningBal).coerceAtLeast(0L)
@@ -182,12 +189,14 @@ fun PlayerWalletSection(
         val adBonusEarned = (adRewardState?.totalAdEarnings ?: 0L).coerceAtLeast(0L)
         val streakBonusEarned = (dailyBonusState?.totalStreakEarnings ?: 0L).coerceAtLeast(0L)
         val spinBonusEarned = (dailyBonusState?.totalSpinEarnings ?: 0L).coerceAtLeast(0L)
+        val taskBonusEarned = myTaskClaims.filter { it.status == "Approved" }.sumOf { it.rewardBonus }
         val bonusBal = (
             profile.referralEarnings +
                 depositBonusEarned +
                 adBonusEarned +
                 streakBonusEarned +
-                spinBonusEarned
+                spinBonusEarned +
+                taskBonusEarned
             ).coerceIn(0L, nonWinning)
         val depositedBal = (nonWinning - bonusBal).coerceAtLeast(0L)
         Triple(depositedBal, winningBal, bonusBal)
@@ -461,6 +470,16 @@ fun PlayerWalletSection(
                                     isBusy = isBusy,
                                     darkTheme = false,
                                     onOpenWheel = { showSpinWheelDialog = true }
+                                )
+                                InstallEarnTasksCard(
+                                    profile = profile,
+                                    settings = settings,
+                                    activeTasks = activeTasks,
+                                    myClaims = myTaskClaims,
+                                    isBusy = isBusy,
+                                    darkTheme = false,
+                                    onSubmitClaim = onSubmitTaskClaim,
+                                    onFeedback = onCopyFeedback
                                 )
                                 WalletOverviewPromptCard(
                                     profile = profile,
