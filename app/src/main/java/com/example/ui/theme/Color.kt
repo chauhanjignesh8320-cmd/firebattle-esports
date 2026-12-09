@@ -13,6 +13,7 @@ val BlazeOrangeContainer = Color(0xFF431A06)
 
 val EmeraldWin = Color(0xFF10B981)
 val EmeraldWinContainer = Color(0xFF063326)
+val LudoEntryGreen = Color(0xFF00AE2D)
 
 val AmberPending = Color(0xFFF59E0B)
 val AmberPendingContainer = Color(0xFF3B2805)

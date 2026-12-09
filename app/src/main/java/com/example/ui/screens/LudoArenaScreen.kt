@@ -25,13 +25,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Casino
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -75,6 +79,10 @@ import com.example.ui.components.EmptyArenaState
 import com.example.ui.components.ErrorBannerCard
 import com.example.ui.components.hasInternetConnection
 import com.example.ui.theme.ArenaHeaderNavy
+import com.example.ui.theme.ArenaInkDark
+import com.example.ui.theme.ArenaInkMuted
+import com.example.ui.theme.ArenaLightBorder
+import com.example.ui.theme.ArenaLightSurface
 import com.example.ui.theme.ArenaObsidian
 import com.example.ui.theme.ArenaPurpleDeep
 import com.example.ui.theme.ArenaSlateBorder
@@ -86,8 +94,11 @@ import com.example.ui.theme.ContestPurple
 import com.example.ui.theme.CrimsonReject
 import com.example.ui.theme.EmeraldWin
 import com.example.ui.theme.EmeraldWinContainer
+import com.example.ui.theme.LudoEntryGreen
+import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.WalletTeal
 import com.example.ui.viewmodel.LudoMatchmakingState
 import com.example.ui.viewmodel.LudoViewModel
 
@@ -551,7 +562,6 @@ private fun LudoSlotsTournamentFeed(
             else -> byFormat
         }
     }
-    val tierRows = remember { LudoRoom.QUICK_ENTRY_TIERS.chunked(3) }
 
     Column(
         modifier = Modifier
@@ -629,151 +639,50 @@ private fun LudoSlotsTournamentFeed(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .background(ContestPurple),
+                .background(if (feedFilter == "Upcoming") ArenaLightSurface else ContestPurple),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (feedFilter == "Upcoming") {
+                items(LudoRoom.QUICK_ENTRY_TIERS, key = { "quick_tier_$it" }) { tierEntry ->
+                    LudoQuickContestCard(
+                        entry = tierEntry,
+                        prizePool = LudoRoom.calculatePrizePool(tierEntry),
+                        waitingCount = waitingCountByEntry[tierEntry] ?: 0,
+                        isBusy = isMatchBusy,
+                        onEnterClick = { onQuickPlayTier(tierEntry) }
+                    )
+                }
+
                 item {
-                    Surface(
-                        color = ArenaSlateDark,
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.2.dp, CoinGold.copy(alpha = 0.5f)),
-                        modifier = Modifier.fillMaxWidth()
+                    OutlinedButton(
+                        onClick = onPlayFreeBot,
+                        border = BorderStroke(1.2.dp, ContestPurple.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("ludo_quick_free_bot_button")
                     ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "24×7 QUICK LUDO TABLES",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = CoinGold,
-                                        fontWeight = FontWeight.ExtraBold
-                                    )
-                                    Text(
-                                        text = "Always open! Tap a slot to search live player (auto-switches to Computer Bot if empty).",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = TextSecondary
-                                    )
-                                }
-                                Surface(
-                                    color = EmeraldWinContainer,
-                                    shape = RoundedCornerShape(6.dp)
-                                ) {
-                                    Text(
-                                        text = "ALWAYS OPEN",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = EmeraldWin,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
-
-                            tierRows.forEach { rowTiers ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    rowTiers.forEach { tierEntry ->
-                                        val prize = LudoRoom.calculatePrizePool(tierEntry)
-                                        val waitingCount = waitingCountByEntry[tierEntry] ?: 0
-                                        Surface(
-                                            color = ArenaObsidian,
-                                            shape = RoundedCornerShape(12.dp),
-                                            border = BorderStroke(
-                                                width = if (waitingCount > 0) 1.5.dp else 1.dp,
-                                                color = if (waitingCount > 0) EmeraldWin else ArenaSlateBorder
-                                            ),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .heightIn(min = 84.dp)
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .clickable(enabled = !isMatchBusy) {
-                                                    onQuickPlayTier(tierEntry)
-                                                }
-                                                .testTag("ludo_quick_tier_$tierEntry")
-                                        ) {
-                                            Column(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 6.dp, vertical = 10.dp),
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                Text(
-                                                    text = "₹$tierEntry",
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    color = TextPrimary,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    maxLines = 1
-                                                )
-                                                Text(
-                                                    text = "Win ₹$prize",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = EmeraldWin,
-                                                    fontWeight = FontWeight.Bold,
-                                                    maxLines = 1
-                                                )
-                                                Surface(
-                                                    color = if (waitingCount > 0) EmeraldWin else BlazeOrange,
-                                                    shape = RoundedCornerShape(50)
-                                                ) {
-                                                    Text(
-                                                        text = if (waitingCount > 0) "$waitingCount Live" else "Play",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = if (waitingCount > 0) ArenaObsidian else ArenaWhiteCard,
-                                                        fontWeight = FontWeight.ExtraBold,
-                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
-                                                        maxLines = 1
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            OutlinedButton(
-                                onClick = onPlayFreeBot,
-                                border = BorderStroke(1.dp, CoinGold.copy(alpha = 0.6f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .testTag("ludo_quick_free_bot_button")
-                            ) {
-                                Icon(Icons.Filled.SmartToy, contentDescription = null, tint = CoinGold, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Free Practice vs Computer (FireBot)", color = CoinGold, fontWeight = FontWeight.Bold)
-                            }
-                        }
+                        Icon(Icons.Filled.SmartToy, contentDescription = null, tint = ContestPurple, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Free Practice vs Computer (FireBot)", color = ContestPurple, fontWeight = FontWeight.Bold)
                     }
                 }
             }
 
             if (filteredMatches.isEmpty()) {
-                item {
-                    EmptyArenaState(
-                        title = when {
-                            formatFilter != "All" -> "No $formatFilter Tournament Slots Yet"
-                            feedFilter == "Ongoing" -> "No Ongoing Ludo Matches"
-                            feedFilter == "Results" -> "No Ludo Results Yet"
-                            else -> "All 9 Daily Quick Ludo Slots Ready Above"
-                        },
-                        subtitle = if (feedFilter == "Upcoming") {
-                            "Tap any ₹5 – ₹1,000 table above to play 24×7, or check back when Admin publishes scheduled Ludo tournaments."
-                        } else {
-                            "Join a quick ₹5 – ₹1,000 table or scheduled Ludo tournament to track live boards and results here."
-                        },
-                        useLightCard = true
-                    )
+                if (feedFilter != "Upcoming") {
+                    item {
+                        EmptyArenaState(
+                            title = when {
+                                formatFilter != "All" -> "No $formatFilter Tournament Slots Yet"
+                                feedFilter == "Ongoing" -> "No Ongoing Ludo Matches"
+                                else -> "No Ludo Results Yet"
+                            },
+                            subtitle = "Join a ₹5 – ₹1,000 table or scheduled Ludo tournament to track live boards and results here.",
+                            useLightCard = true
+                        )
+                    }
                 }
             } else {
                 items(filteredMatches, key = { it.id }) { match ->
@@ -824,6 +733,193 @@ private fun LudoSlotsTournamentFeed(
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         Icon(Icons.Filled.Casino, contentDescription = null, tint = BlazeOrange)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LudoQuickContestCard(
+    entry: Long,
+    prizePool: Long,
+    waitingCount: Int,
+    isBusy: Boolean,
+    onEnterClick: () -> Unit
+) {
+    Surface(
+        color = ArenaWhiteCard,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(
+            width = if (waitingCount > 0) 1.5.dp else 1.dp,
+            color = if (waitingCount > 0) LudoEntryGreen else ArenaLightBorder
+        ),
+        shadowElevation = 3.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("ludo_quick_tier_$entry")
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Card Header: Player Count • 2 PLAYERS • 1 WINNER • TURBO ⚡
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Group,
+                        contentDescription = "Players waiting",
+                        tint = if (waitingCount > 0) LudoEntryGreen else ArenaInkMuted,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = if (waitingCount > 0) "$waitingCount Live" else "2",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (waitingCount > 0) LudoEntryGreen else ArenaInkDark,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Text(
+                    text = "2 PLAYERS • 1 WINNER",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = ArenaInkMuted,
+                    fontWeight = FontWeight.ExtraBold
+                )
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "TURBO",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ArenaInkDark,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Surface(
+                        color = WalletTeal.copy(alpha = 0.14f),
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, WalletTeal),
+                        modifier = Modifier.size(19.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Filled.Bolt,
+                                contentDescription = "Instant match",
+                                tint = WalletTeal,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = ArenaLightBorder, thickness = 1.dp)
+
+            // Card Body: PRIZE POOL pill • Clock badge • Green ENTRY button
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = "PRIZE POOL",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Surface(
+                        color = ArenaLightBorder.copy(alpha = 0.65f),
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 46.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "₹$prizePool",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = ArenaInkDark,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                Surface(
+                    color = ArenaLightSurface,
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, ArenaLightBorder),
+                    modifier = Modifier.padding(top = 18.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Schedule,
+                            contentDescription = "Instant matchmaking",
+                            tint = CrimsonReject,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = if (waitingCount > 0) "Live Now" else "10s Match",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ArenaInkDark,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = "ENTRY",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Button(
+                        enabled = !isBusy,
+                        onClick = onEnterClick,
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = LudoEntryGreen,
+                            contentColor = ArenaWhiteCard
+                        ),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            text = "₹$entry",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = ArenaWhiteCard,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1
+                        )
                     }
                 }
             }
