@@ -579,6 +579,42 @@ fun PlayerEarnHubScreen(
                                 modifier = Modifier.weight(1f)
                             )
                         }
+
+                        val videoEarned = adRewardState?.totalAdEarnings ?: 0L
+                        val spinEarned = dailyBonusState?.totalSpinEarnings ?: 0L
+                        val streakEarned = dailyBonusState?.totalStreakEarnings ?: 0L
+                        val appTaskEarned = remember(myTaskClaims) {
+                            myTaskClaims.filter { it.status == "Approved" }.sumOf { it.rewardBonus }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            EarnHubStatBox(
+                                label = "Video Earn",
+                                value = "₹$videoEarned",
+                                accent = EmeraldWin,
+                                modifier = Modifier.weight(1f)
+                            )
+                            EarnHubStatBox(
+                                label = "Spin Earn",
+                                value = "₹$spinEarned",
+                                accent = CoinGold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            EarnHubStatBox(
+                                label = "App Earn",
+                                value = "₹$appTaskEarned",
+                                accent = EmeraldWin,
+                                modifier = Modifier.weight(1f)
+                            )
+                            EarnHubStatBox(
+                                label = "Streak Earn",
+                                value = "₹$streakEarned",
+                                accent = BlazeOrange,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
             }

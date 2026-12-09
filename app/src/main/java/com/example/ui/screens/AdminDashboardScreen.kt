@@ -98,12 +98,14 @@ import android.widget.Toast
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.ads.UnityAdsController
+import com.example.data.model.AdRewardState
 import com.example.data.model.AdminTab
 import com.example.data.model.AppInstall
 import com.example.data.model.AppSettings
 import com.example.data.model.AppTask
 import com.example.data.model.CUSTOM_DOMAIN_URL
 import com.example.data.model.DEFAULT_APP_DOWNLOAD_URL
+import com.example.data.model.DailyBonusState
 import com.example.data.model.DepositRequest
 import com.example.data.model.LEGACY_GITHUB_PAGES_URL
 import com.example.data.model.LEGACY_VERCEL_URL
@@ -156,6 +158,8 @@ fun AdminDashboardScreen(
     settingsState: UiState<AppSettings>,
     appTasksState: UiState<List<AppTask>> = UiState.Success(emptyList()),
     taskClaimsState: UiState<List<TaskClaim>> = UiState.Success(emptyList()),
+    adRewardStatesState: UiState<List<AdRewardState>> = UiState.Success(emptyList()),
+    dailyBonusStatesState: UiState<List<DailyBonusState>> = UiState.Success(emptyList()),
     isBusy: Boolean,
     openDepositsTrigger: Int = 0,
     openLudoTrigger: Int = 0,
@@ -286,6 +290,8 @@ fun AdminDashboardScreen(
                         settingsState = settingsState,
                         appTasksState = appTasksState,
                         taskClaimsState = taskClaimsState,
+                        adRewardStatesState = adRewardStatesState,
+                        dailyBonusStatesState = dailyBonusStatesState,
                         isBusy = isBusy,
                         onRefreshApkDownloads = onRefreshApkDownloads,
                         onJoinLudoTable = onJoinLudoTable,
@@ -372,6 +378,8 @@ fun AdminDashboardScreen(
                     settingsState = settingsState,
                     appTasksState = appTasksState,
                     taskClaimsState = taskClaimsState,
+                    adRewardStatesState = adRewardStatesState,
+                    dailyBonusStatesState = dailyBonusStatesState,
                     isBusy = isBusy,
                     onRefreshApkDownloads = onRefreshApkDownloads,
                     onJoinLudoTable = onJoinLudoTable,
@@ -574,6 +582,8 @@ private fun AdminTabBody(
     settingsState: UiState<AppSettings>,
     appTasksState: UiState<List<AppTask>>,
     taskClaimsState: UiState<List<TaskClaim>>,
+    adRewardStatesState: UiState<List<AdRewardState>>,
+    dailyBonusStatesState: UiState<List<DailyBonusState>>,
     isBusy: Boolean,
     onRefreshApkDownloads: () -> Unit,
     onJoinLudoTable: (LudoRoom) -> Unit,
@@ -650,6 +660,15 @@ private fun AdminTabBody(
                         withdrawalsState = withdrawalsState,
                         profitSummary = profitSummary,
                         onWithdrawProfitClick = onOpenProfitWithdraw
+                    )
+                }
+                item {
+                    val activeSettings = (settingsState as? UiState.Success)?.data ?: AppSettings()
+                    AdminAdsAndBonusDashboardCard(
+                        settings = activeSettings,
+                        adRewardStates = (adRewardStatesState as? UiState.Success)?.data.orEmpty(),
+                        dailyBonusStates = (dailyBonusStatesState as? UiState.Success)?.data.orEmpty(),
+                        taskClaims = (taskClaimsState as? UiState.Success)?.data.orEmpty()
                     )
                 }
                 item {
@@ -1407,6 +1426,168 @@ private fun AdminEarningsOverviewCard(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "${stringResource(R.string.admin_withdraw_profit_button)} (₹${profitSummary.availableProfit})",
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminAdsAndBonusDashboardCard(
+    settings: AppSettings,
+    adRewardStates: List<AdRewardState>,
+    dailyBonusStates: List<DailyBonusState>,
+    taskClaims: List<TaskClaim>
+) {
+    val context = LocalContext.current
+    val totalVideoAdsWatched = remember(adRewardStates) {
+        adRewardStates.sumOf { it.totalAdsWatched.coerceAtLeast(0L) }
+    }
+    val totalVideoAdBonus = remember(adRewardStates) {
+        adRewardStates.sumOf { it.totalAdEarnings.coerceAtLeast(0L) }
+    }
+    val totalSpinsCount = remember(dailyBonusStates) {
+        dailyBonusStates.sumOf { it.totalSpins.coerceAtLeast(0L) }
+    }
+    val totalSpinBonus = remember(dailyBonusStates) {
+        dailyBonusStates.sumOf { it.totalSpinEarnings.coerceAtLeast(0L) }
+    }
+    val totalCheckInsCount = remember(dailyBonusStates) {
+        dailyBonusStates.sumOf { it.totalCheckIns.coerceAtLeast(0L) }
+    }
+    val totalStreakBonus = remember(dailyBonusStates) {
+        dailyBonusStates.sumOf { it.totalStreakEarnings.coerceAtLeast(0L) }
+    }
+    val approvedTaskClaims = remember(taskClaims) {
+        taskClaims.filter { it.status == "Approved" }
+    }
+    val totalTaskBonus = remember(approvedTaskClaims) {
+        approvedTaskClaims.sumOf { it.rewardBonus.coerceAtLeast(0L) }
+    }
+    val totalBonusDistributed = totalVideoAdBonus + totalSpinBonus + totalTaskBonus + totalStreakBonus
+
+    Surface(
+        color = ArenaSlateDark,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, CoinGold.copy(alpha = 0.45f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("admin_ads_bonus_dashboard_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Ads, Spin & App Bonus Tracker",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = CoinGold,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                Surface(
+                    color = CoinGold.copy(alpha = 0.16f),
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text(
+                        text = "₹$totalBonusDistributed Paid",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = CoinGold,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                StatTile(
+                    label = "Video Ads ($totalVideoAdsWatched)",
+                    value = "₹$totalVideoAdBonus",
+                    valueColor = EmeraldWin,
+                    modifier = Modifier.weight(1f)
+                )
+                StatTile(
+                    label = "Spin Ads/Wheel ($totalSpinsCount)",
+                    value = "₹$totalSpinBonus",
+                    valueColor = CoinGold,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                StatTile(
+                    label = "App Tasks (${approvedTaskClaims.size})",
+                    value = "₹$totalTaskBonus",
+                    valueColor = EmeraldWin,
+                    modifier = Modifier.weight(1f)
+                )
+                StatTile(
+                    label = "7-Day Streak ($totalCheckInsCount)",
+                    value = "₹$totalStreakBonus",
+                    valueColor = BlazeOrange,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Surface(
+                color = ArenaSlateSurface,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, ArenaSlateBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Owner Real Ad Revenue (Unity Game ID: ${settings.unityGameId.ifBlank { "Not set" }})",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Video Ads + Spin Ads + Banner + Interstitial USD/INR earnings collect together in your Unity Cloud Monetization dashboard. App Offerwall payouts track in your Offerwall partner dashboard.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary
+                    )
+                }
+            }
+
+            OutlinedButton(
+                onClick = {
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://cloud.unity.com")))
+                    }
+                },
+                border = BorderStroke(1.dp, CoinGold.copy(alpha = 0.7f)),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("admin_open_unity_dashboard_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.OpenInNew,
+                    contentDescription = null,
+                    tint = CoinGold,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Open Unity Revenue Dashboard",
+                    color = CoinGold,
                     fontWeight = FontWeight.Bold
                 )
             }

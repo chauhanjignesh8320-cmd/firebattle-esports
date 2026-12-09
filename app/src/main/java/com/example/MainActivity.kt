@@ -760,6 +760,8 @@ private fun AuthenticatedArenaShell(
                             val adminSettings by adminViewModel.settingsState.collectAsStateWithLifecycle()
                             val allAppTasks by adminViewModel.allAppTasksState.collectAsStateWithLifecycle()
                             val allTaskClaims by adminViewModel.allTaskClaimsState.collectAsStateWithLifecycle()
+                            val allAdRewardStates by adminViewModel.allAdRewardStates.collectAsStateWithLifecycle()
+                            val allDailyBonusStates by adminViewModel.allDailyBonusStates.collectAsStateWithLifecycle()
                             val adminBusy by adminViewModel.isBusy.collectAsStateWithLifecycle()
 
                             AdminDashboardScreen(
@@ -777,6 +779,8 @@ private fun AuthenticatedArenaShell(
                                 settingsState = adminSettings,
                                 appTasksState = allAppTasks,
                                 taskClaimsState = allTaskClaims,
+                                adRewardStatesState = allAdRewardStates,
+                                dailyBonusStatesState = allDailyBonusStates,
                                 isBusy = adminBusy,
                                 openDepositsTrigger = adminDepositsTabTrigger,
                                 openLudoTrigger = adminLudoTabTrigger,

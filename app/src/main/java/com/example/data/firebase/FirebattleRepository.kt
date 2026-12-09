@@ -226,6 +226,30 @@ class FirebattleRepository(
         )
     }
 
+    fun observeAllAdRewardStates(uid: String): Flow<List<AdRewardState>> = flow {
+        val path = "adRewardStates"
+        emitAll(
+            db.collection("adRewardStates")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(AdRewardState::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error -> handleStreamError(error, OperationType.LIST, path, uid) }
+        )
+    }
+
+    fun observeAllDailyBonusStates(uid: String): Flow<List<DailyBonusState>> = flow {
+        val path = "dailyBonusStates"
+        emitAll(
+            db.collection("dailyBonusStates")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(DailyBonusState::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error -> handleStreamError(error, OperationType.LIST, path, uid) }
+        )
+    }
+
     fun observeLiveMatches(uid: String): Flow<List<TournamentMatch>> = flow {
         val path = "matches"
         emitAll(

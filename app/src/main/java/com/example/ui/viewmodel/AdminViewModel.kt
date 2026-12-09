@@ -6,9 +6,11 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.firebase.AdminPushNotifier
 import com.example.data.firebase.FirebattleRepository
 import com.example.data.firebase.LudoRepository
+import com.example.data.model.AdRewardState
 import com.example.data.model.AppInstall
 import com.example.data.model.AppSettings
 import com.example.data.model.AppTask
+import com.example.data.model.DailyBonusState
 import com.example.data.model.DepositRequest
 import com.example.data.model.LudoRoom
 import com.example.data.model.LudoRoomStatus
@@ -172,6 +174,14 @@ class AdminViewModel(
 
     val allTaskClaimsState: StateFlow<UiState<List<TaskClaim>>> = repository.observeAllTaskClaims(currentUserId)
         .toUiState("task claims")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
+
+    val allAdRewardStates: StateFlow<UiState<List<AdRewardState>>> = repository.observeAllAdRewardStates(currentUserId)
+        .toUiState("ad rewards")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
+
+    val allDailyBonusStates: StateFlow<UiState<List<DailyBonusState>>> = repository.observeAllDailyBonusStates(currentUserId)
+        .toUiState("daily bonus")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
 
     val tournamentBoardsByMatchState: StateFlow<Map<String, List<LudoRoom>>> =
