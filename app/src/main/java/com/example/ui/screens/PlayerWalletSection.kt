@@ -89,10 +89,6 @@ import com.example.data.model.TaskClaim
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.model.WithdrawalRequest
-import com.example.ui.components.DailyCheckInStreakCard
-import com.example.ui.components.InstallEarnTasksCard
-import com.example.ui.components.LuckySpinWheelDialog
-import com.example.ui.components.SpinWheelPromoCard
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.UpiQrPaymentCard
 import com.example.ui.components.formatTimestampShort
@@ -150,10 +146,7 @@ fun PlayerWalletSection(
     onStartPhonePeCheckout: ((Long, (String, String) -> Unit, () -> Unit) -> Unit)? = null,
     onVerifyPhonePeOrder: ((String, (String, String) -> Unit) -> Unit)? = null,
     onSubmitWithdrawal: (String, String, () -> Unit) -> Unit,
-    onClaimWatchedAdReward: () -> Unit = {},
-    onClaimDailyCheckIn: () -> Unit = {},
-    onClaimSpinReward: (Long, Boolean) -> Unit = { _, _ -> },
-    onSubmitTaskClaim: (AppTask, String, () -> Unit) -> Unit = { _, _, _ -> },
+    onOpenEarnHub: () -> Unit = {},
     onCopyFeedback: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -163,7 +156,6 @@ fun PlayerWalletSection(
     val registrations = (registrationsState as? UiState.Success)?.data.orEmpty()
 
     var activePanel by rememberSaveable { mutableStateOf(WalletActionPanel.NONE) }
-    var showSpinWheelDialog by rememberSaveable { mutableStateOf(false) }
 
     BackHandler {
         if (activePanel != WalletActionPanel.NONE) {
@@ -449,37 +441,13 @@ fun PlayerWalletSection(
                     ) { panel ->
                         when (panel) {
                             WalletActionPanel.NONE -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                                WatchAdEarnCard(
+                                EarnBonusSlotBannerCard(
                                     settings = settings,
                                     adRewardState = adRewardState,
-                                    isBusy = isBusy,
-                                    darkTheme = false,
-                                    onClaimReward = onClaimWatchedAdReward,
-                                    onFeedback = onCopyFeedback
-                                )
-                                DailyCheckInStreakCard(
-                                    settings = settings,
                                     dailyBonusState = dailyBonusState,
-                                    isBusy = isBusy,
-                                    darkTheme = false,
-                                    onClaimCheckIn = onClaimDailyCheckIn
-                                )
-                                SpinWheelPromoCard(
-                                    settings = settings,
-                                    dailyBonusState = dailyBonusState,
-                                    isBusy = isBusy,
-                                    darkTheme = false,
-                                    onOpenWheel = { showSpinWheelDialog = true }
-                                )
-                                InstallEarnTasksCard(
-                                    profile = profile,
-                                    settings = settings,
                                     activeTasks = activeTasks,
-                                    myClaims = myTaskClaims,
-                                    isBusy = isBusy,
                                     darkTheme = false,
-                                    onSubmitClaim = onSubmitTaskClaim,
-                                    onFeedback = onCopyFeedback
+                                    onOpenEarnHub = onOpenEarnHub
                                 )
                                 WalletOverviewPromptCard(
                                     profile = profile,
@@ -519,17 +487,6 @@ fun PlayerWalletSection(
                 }
             }
         }
-    }
-
-    if (showSpinWheelDialog) {
-        LuckySpinWheelDialog(
-            settings = settings,
-            dailyBonusState = dailyBonusState,
-            isBusy = isBusy,
-            onClaimSpinReward = onClaimSpinReward,
-            onFeedback = onCopyFeedback,
-            onDismiss = { showSpinWheelDialog = false }
-        )
     }
 }
 

@@ -72,4 +72,8 @@
     <string name="room_notice_time">*ROOM ID AND PASSWORD WILL BE DISPLAYED HERE 4 TO 6 MINS PRIOR TO MATCH</string>
     <string name="room_notice_slot">*STAY IN YOUR GIVEN ROOM SLOT OR YOU WILL BE KICKED FROM THE ROOM</string>
     <string name="how_to_join_room">HOW TO JOIN CUSTOM ROOM ?</string>
+    <string name="earn_hub_title">Daily Tasks, Ads &amp; Spin</string>
+    <string name="earn_slot_title">DAILY TASKS &amp; SPIN SLOTS</string>
+    <string name="earn_slot_subtitle">Watch Ads, 7-Day Streak, Lucky Spin &amp; App Tasks</string>
+    <string name="earn_slot_open">OPEN</string>
 </resources>

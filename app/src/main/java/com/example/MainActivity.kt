@@ -335,6 +335,7 @@ private fun AuthenticatedArenaShell(
     var currentMode by rememberSaveable { mutableStateOf(AppMode.PLAYER) }
     var selectedPlayerTab by rememberSaveable { mutableStateOf(PlayerTab.TOURNAMENTS) }
     var showLudoArena by rememberSaveable { mutableStateOf(false) }
+    var showEarnArena by rememberSaveable { mutableStateOf(false) }
     var alertsDialogTrigger by rememberSaveable { mutableStateOf(0) }
     var adminDepositsTabTrigger by rememberSaveable { mutableIntStateOf(0) }
     var adminLudoTabTrigger by rememberSaveable { mutableIntStateOf(0) }
@@ -532,6 +533,7 @@ private fun AuthenticatedArenaShell(
         if (openRoomAlertsSignal > 0) {
             currentMode = AppMode.PLAYER
             showLudoArena = false
+            showEarnArena = false
             selectedPlayerTab = PlayerTab.TOURNAMENTS
             alertsDialogTrigger += 1
             onConsumeOpenRoomAlerts()
@@ -554,6 +556,7 @@ private fun AuthenticatedArenaShell(
         if (phonePeReturnOrderId.isNotBlank()) {
             val prefs = context.getSharedPreferences("firebattle_prefs", Context.MODE_PRIVATE)
             prefs.edit().remove("pending_phonepe_order_id").apply()
+            showEarnArena = false
             selectedPlayerTab = PlayerTab.WALLET
             currentMode = AppMode.PLAYER
             playerViewModel.verifyPhonePeOrder(phonePeReturnOrderId)
@@ -574,6 +577,7 @@ private fun AuthenticatedArenaShell(
         if (referralDeepLinkTrigger > 0 || prof.referredByCode.isBlank()) {
             currentMode = AppMode.PLAYER
             showLudoArena = false
+            showEarnArena = false
             selectedPlayerTab = PlayerTab.REFER
             when {
                 prof.referralCode.equals(initialReferralCode, ignoreCase = true) -> {
@@ -701,7 +705,7 @@ private fun AuthenticatedArenaShell(
                     snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                     topBar = {
                         val hideTopBar = currentMode == AppMode.PLAYER &&
-                            (selectedPlayerTab == PlayerTab.WALLET || (selectedPlayerTab == PlayerTab.TOURNAMENTS && showLudoArena))
+                            (selectedPlayerTab == PlayerTab.WALLET || showEarnArena || (selectedPlayerTab == PlayerTab.TOURNAMENTS && showLudoArena))
                         if (!hideTopBar) {
                             FirebattleTopBar(
                                 currentMode = currentMode,
@@ -797,6 +801,7 @@ private fun AuthenticatedArenaShell(
                                             ludoViewModel.joinRoom(room.id, profile)
                                             currentMode = AppMode.PLAYER
                                             selectedPlayerTab = PlayerTab.TOURNAMENTS
+                                            showEarnArena = false
                                             showLudoArena = true
                                         }
                                     }
@@ -805,6 +810,7 @@ private fun AuthenticatedArenaShell(
                                     ludoViewModel.openOnlineRoom(room.id)
                                     currentMode = AppMode.PLAYER
                                     selectedPlayerTab = PlayerTab.TOURNAMENTS
+                                    showEarnArena = false
                                     showLudoArena = true
                                 },
                                 onCreateMatch = { title, game, matchMode, teamFormat, time, mapName, entry, perKill, prize, slots, rules, onSuccess ->
@@ -910,6 +916,8 @@ private fun AuthenticatedArenaShell(
                                 ludoViewModel = ludoViewModel,
                                 showLudoArena = showLudoArena,
                                 onSetShowLudoArena = { showLudoArena = it },
+                                showEarnArena = showEarnArena,
+                                onSetShowEarnArena = { showEarnArena = it },
                                 selectedTab = selectedPlayerTab,
                                 onSelectTab = { selectedPlayerTab = it },
                                 alertsDialogTrigger = alertsDialogTrigger,

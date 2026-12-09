@@ -173,6 +173,8 @@ fun PlayerDashboardScreen(
     ludoViewModel: LudoViewModel? = null,
     showLudoArena: Boolean = false,
     onSetShowLudoArena: (Boolean) -> Unit = {},
+    showEarnArena: Boolean = false,
+    onSetShowEarnArena: (Boolean) -> Unit = {},
     selectedTab: PlayerTab = PlayerTab.TOURNAMENTS,
     onSelectTab: (PlayerTab) -> Unit = {},
     alertsDialogTrigger: Int = 0,
@@ -390,11 +392,12 @@ fun PlayerDashboardScreen(
     LaunchedEffect(initialReferralCode, referralDeepLinkTrigger) {
         if (initialReferralCode.isNotBlank() && profile.referredByCode.isBlank()) {
             onSetShowLudoArena(false)
+            onSetShowEarnArena(false)
             onSelectTab(PlayerTab.REFER)
         }
     }
 
-    BackHandler(enabled = selectedTab != PlayerTab.TOURNAMENTS && !showLudoArena) {
+    BackHandler(enabled = selectedTab != PlayerTab.TOURNAMENTS && !showLudoArena && !showEarnArena) {
         onSelectTab(PlayerTab.TOURNAMENTS)
     }
 
@@ -418,6 +421,27 @@ fun PlayerDashboardScreen(
             onBackToHome = { onSetShowLudoArena(false) },
             onOpenWallet = {
                 onSetShowLudoArena(false)
+                onSelectTab(PlayerTab.WALLET)
+            },
+            onCopyFeedback = onCopyFeedback,
+            modifier = modifier
+        )
+    } else if (showEarnArena) {
+        PlayerEarnHubScreen(
+            profile = profile,
+            settings = activeSettings,
+            adRewardState = adRewardState,
+            dailyBonusState = dailyBonusState,
+            activeTasks = activeTasks,
+            myTaskClaims = myTaskClaims,
+            isBusy = isBusy,
+            onClaimWatchedAdReward = onClaimWatchedAdReward,
+            onClaimDailyCheckIn = onClaimDailyCheckIn,
+            onClaimSpinReward = onClaimSpinReward,
+            onSubmitTaskClaim = onSubmitTaskClaim,
+            onBackToHome = { onSetShowEarnArena(false) },
+            onOpenWallet = {
+                onSetShowEarnArena(false)
                 onSelectTab(PlayerTab.WALLET)
             },
             onCopyFeedback = onCopyFeedback,
@@ -494,6 +518,7 @@ fun PlayerDashboardScreen(
                                 onSetShowLudoArena(true)
                             },
                             onOpenLudoBoard = openActiveLudoBoardAction,
+                            onOpenEarnHub = { onSetShowEarnArena(true) },
                             onEditProfile = { showEditProfileDialog = true },
                             onRequestJoin = { pendingJoinMatch = it },
                             onInspectMatch = { inspectedMatch = it },
@@ -503,10 +528,6 @@ fun PlayerDashboardScreen(
                             onVerifyPhonePeOrder = onVerifyPhonePeOrder,
                             onSubmitWithdrawal = onSubmitWithdrawal,
                             onApplyReferralCode = onApplyReferralCode,
-                            onClaimWatchedAdReward = onClaimWatchedAdReward,
-                            onClaimDailyCheckIn = onClaimDailyCheckIn,
-                            onClaimSpinReward = onClaimSpinReward,
-                            onSubmitTaskClaim = onSubmitTaskClaim,
                             onUpdateProfile = onUpdateProfile,
                             onOpenAlerts = { showAlertsDialog = true },
                             onCopyFeedback = onCopyFeedback,
@@ -582,6 +603,7 @@ fun PlayerDashboardScreen(
                         onSetShowLudoArena(true)
                     },
                     onOpenLudoBoard = openActiveLudoBoardAction,
+                    onOpenEarnHub = { onSetShowEarnArena(true) },
                     onEditProfile = { showEditProfileDialog = true },
                     onRequestJoin = { pendingJoinMatch = it },
                     onInspectMatch = { inspectedMatch = it },
@@ -591,10 +613,6 @@ fun PlayerDashboardScreen(
                     onVerifyPhonePeOrder = onVerifyPhonePeOrder,
                     onSubmitWithdrawal = onSubmitWithdrawal,
                     onApplyReferralCode = onApplyReferralCode,
-                    onClaimWatchedAdReward = onClaimWatchedAdReward,
-                    onClaimDailyCheckIn = onClaimDailyCheckIn,
-                    onClaimSpinReward = onClaimSpinReward,
-                    onSubmitTaskClaim = onSubmitTaskClaim,
                     onUpdateProfile = onUpdateProfile,
                     onOpenAlerts = { showAlertsDialog = true },
                     onCopyFeedback = onCopyFeedback,
@@ -773,6 +791,7 @@ private fun PlayerTabContent(
     onSelectTab: (PlayerTab) -> Unit,
     onOpenLudo: (String) -> Unit,
     onOpenLudoBoard: (LudoRoom) -> Unit = {},
+    onOpenEarnHub: () -> Unit = {},
     onEditProfile: () -> Unit,
     onRequestJoin: (TournamentMatch) -> Unit,
     onInspectMatch: (TournamentMatch) -> Unit,
@@ -782,10 +801,6 @@ private fun PlayerTabContent(
     onVerifyPhonePeOrder: ((String, (String, String) -> Unit) -> Unit)? = null,
     onSubmitWithdrawal: (String, String, () -> Unit) -> Unit,
     onApplyReferralCode: (String, () -> Unit) -> Unit,
-    onClaimWatchedAdReward: () -> Unit = {},
-    onClaimDailyCheckIn: () -> Unit = {},
-    onClaimSpinReward: (Long, Boolean) -> Unit = { _, _ -> },
-    onSubmitTaskClaim: (AppTask, String, () -> Unit) -> Unit = { _, _, _ -> },
     onUpdateProfile: (String, String, String, () -> Unit) -> Unit,
     onOpenAlerts: () -> Unit = {},
     onCopyFeedback: (String) -> Unit,
@@ -806,21 +821,17 @@ private fun PlayerTabContent(
             adRewardState = adRewardState,
             dailyBonusState = dailyBonusState,
             activeTasks = activeTasks,
-            myTaskClaims = myTaskClaims,
             activeLudoBoards = activeLudoBoards,
             ludoBoardByMatchId = ludoBoardByMatchId,
             isBusy = isBusy,
             onSelectTab = onSelectTab,
             onOpenLudo = onOpenLudo,
             onOpenLudoBoard = onOpenLudoBoard,
+            onOpenEarnHub = onOpenEarnHub,
             onEditProfile = onEditProfile,
             onRequestJoin = onRequestJoin,
             onInspectMatch = onInspectMatch,
             onPlayLudoMatch = onPlayLudoMatch,
-            onClaimWatchedAdReward = onClaimWatchedAdReward,
-            onClaimDailyCheckIn = onClaimDailyCheckIn,
-            onClaimSpinReward = onClaimSpinReward,
-            onSubmitTaskClaim = onSubmitTaskClaim,
             onCopyFeedback = onCopyFeedback,
             modifier = modifier
         )
@@ -841,10 +852,7 @@ private fun PlayerTabContent(
             onStartPhonePeCheckout = onStartPhonePeCheckout,
             onVerifyPhonePeOrder = onVerifyPhonePeOrder,
             onSubmitWithdrawal = onSubmitWithdrawal,
-            onClaimWatchedAdReward = onClaimWatchedAdReward,
-            onClaimDailyCheckIn = onClaimDailyCheckIn,
-            onClaimSpinReward = onClaimSpinReward,
-            onSubmitTaskClaim = onSubmitTaskClaim,
+            onOpenEarnHub = onOpenEarnHub,
             onCopyFeedback = onCopyFeedback,
             modifier = modifier
         )
@@ -969,21 +977,17 @@ private fun TournamentsSection(
     adRewardState: AdRewardState? = null,
     dailyBonusState: DailyBonusState? = null,
     activeTasks: List<AppTask> = emptyList(),
-    myTaskClaims: List<TaskClaim> = emptyList(),
     activeLudoBoards: List<LudoRoom> = emptyList(),
     ludoBoardByMatchId: Map<String, LudoRoom> = emptyMap(),
     isBusy: Boolean,
     onSelectTab: (PlayerTab) -> Unit,
     onOpenLudo: (String) -> Unit,
     onOpenLudoBoard: (LudoRoom) -> Unit = {},
+    onOpenEarnHub: () -> Unit = {},
     onEditProfile: () -> Unit,
     onRequestJoin: (TournamentMatch) -> Unit,
     onInspectMatch: (TournamentMatch) -> Unit,
     onPlayLudoMatch: (TournamentMatch, MatchRegistration) -> Unit = { _, _ -> },
-    onClaimWatchedAdReward: () -> Unit = {},
-    onClaimDailyCheckIn: () -> Unit = {},
-    onClaimSpinReward: (Long, Boolean) -> Unit = { _, _ -> },
-    onSubmitTaskClaim: (AppTask, String, () -> Unit) -> Unit = { _, _, _ -> },
     onCopyFeedback: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1035,8 +1039,6 @@ private fun TournamentsSection(
             adRewardState = adRewardState,
             dailyBonusState = dailyBonusState,
             activeTasks = activeTasks,
-            myTaskClaims = myTaskClaims,
-            isBusy = isBusy,
             activeLudoBoards = activeLudoBoards,
             onOpenLudoBoard = onOpenLudoBoard,
             onOpenArenaFilter = { selection ->
@@ -1053,13 +1055,10 @@ private fun TournamentsSection(
                 showArenaList = true
             },
             onOpenLudo = onOpenLudo,
+            onOpenEarnHub = onOpenEarnHub,
             onOpenWallet = { onSelectTab(PlayerTab.WALLET) },
             onOpenRefer = { onSelectTab(PlayerTab.REFER) },
             onOpenProfile = { onSelectTab(PlayerTab.PROFILE) },
-            onClaimWatchedAdReward = onClaimWatchedAdReward,
-            onClaimDailyCheckIn = onClaimDailyCheckIn,
-            onClaimSpinReward = onClaimSpinReward,
-            onSubmitTaskClaim = onSubmitTaskClaim,
             onCopyFeedback = onCopyFeedback,
             modifier = modifier
         )

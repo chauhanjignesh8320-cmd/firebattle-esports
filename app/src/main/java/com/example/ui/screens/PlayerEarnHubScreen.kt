@@ -1,0 +1,701 @@
+package com.example.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.filled.Casino
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.PlayCircleFilled
+import androidx.compose.material.icons.filled.TaskAlt
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.ads.UnityBannerAdSlot
+import com.example.data.model.AdRewardState
+import com.example.data.model.AppSettings
+import com.example.data.model.AppTask
+import com.example.data.model.DailyBonusState
+import com.example.data.model.TaskClaim
+import com.example.data.model.UserProfile
+import com.example.ui.components.DailyCheckInStreakCard
+import com.example.ui.components.EmptyArenaState
+import com.example.ui.components.InstallEarnTasksCard
+import com.example.ui.components.LuckySpinWheelDialog
+import com.example.ui.components.SpinWheelPromoCard
+import com.example.ui.theme.ArenaHeaderNavy
+import com.example.ui.theme.ArenaInkDark
+import com.example.ui.theme.ArenaInkMuted
+import com.example.ui.theme.ArenaLightSurface
+import com.example.ui.theme.ArenaObsidian
+import com.example.ui.theme.ArenaSlateBorder
+import com.example.ui.theme.ArenaSlateDark
+import com.example.ui.theme.ArenaSlateSurface
+import com.example.ui.theme.ArenaWhiteCard
+import com.example.ui.theme.BlazeOrange
+import com.example.ui.theme.CoinGold
+import com.example.ui.theme.ContestPurple
+import com.example.ui.theme.EmeraldWin
+import com.example.ui.theme.EmeraldWinContainer
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
+
+@Composable
+fun EarnBonusSlotBannerCard(
+    settings: AppSettings,
+    adRewardState: AdRewardState?,
+    dailyBonusState: DailyBonusState?,
+    activeTasks: List<AppTask>,
+    darkTheme: Boolean,
+    onOpenEarnHub: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val hasWatchAds = settings.hasWatchAndEarnEnabled
+    val hasStreak = settings.hasDailyStreakEnabled
+    val hasSpin = settings.hasSpinEnabled
+    val hasTasks = settings.tasksEnabled && (activeTasks.isNotEmpty() || settings.hasOfferwallConfigured)
+    if (!hasWatchAds && !hasStreak && !hasSpin && !hasTasks) return
+
+    val nowMs = System.currentTimeMillis()
+    val adsLeft = if (hasWatchAds) {
+        (settings.dailyAdLimit - (adRewardState?.effectiveAdsWatchedToday(nowMs) ?: 0L)).coerceAtLeast(0L)
+    } else {
+        0L
+    }
+    val canCheckIn = hasStreak && (dailyBonusState?.canCheckInNow(nowMs) ?: true)
+    val streakDay = if (canCheckIn) {
+        dailyBonusState?.nextStreakDay(nowMs) ?: 1L
+    } else {
+        (dailyBonusState?.displayedCompletedDays(nowMs) ?: 1L).coerceAtLeast(1L)
+    }
+    val freeSpinsLeft = if (hasSpin) {
+        (settings.dailyFreeSpins - (dailyBonusState?.effectiveFreeSpinsToday(nowMs) ?: 0L)).coerceAtLeast(0L)
+    } else {
+        0L
+    }
+    val adSpinsAvailable = settings.adsEnabled && settings.unityGameId.isNotBlank() && settings.dailyAdSpins > 0L
+    val adSpinsLeft = if (hasSpin && adSpinsAvailable) {
+        (settings.dailyAdSpins - (dailyBonusState?.effectiveAdSpinsToday(nowMs) ?: 0L)).coerceAtLeast(0L)
+    } else {
+        0L
+    }
+    val totalSpinsLeft = freeSpinsLeft + adSpinsLeft
+
+    val readyCount = (if (hasWatchAds && adsLeft > 0L) 1 else 0) +
+        (if (canCheckIn) 1 else 0) +
+        (if (hasSpin && totalSpinsLeft > 0L) 1 else 0) +
+        (if (hasTasks) 1 else 0)
+
+    val cardBg = if (darkTheme) ArenaSlateDark else ArenaLightSurface
+    val chipBg = if (darkTheme) ArenaObsidian else ArenaWhiteCard
+    val borderColor = if (darkTheme) {
+        EmeraldWin.copy(alpha = 0.72f)
+    } else {
+        ContestPurple.copy(alpha = 0.45f)
+    }
+    val titleColor = if (darkTheme) TextPrimary else ArenaInkDark
+    val subtitleColor = if (darkTheme) TextSecondary else ArenaInkMuted
+    val badgeBg = if (readyCount > 0) EmeraldWinContainer else CoinGold.copy(alpha = 0.18f)
+    val badgeTextColor = if (readyCount > 0) EmeraldWin else if (darkTheme) CoinGold else ArenaInkDark
+
+    val cardTestTag = if (darkTheme) "home_earn_slots_card" else "wallet_earn_slots_card"
+    val ctaTestTag = if (darkTheme) "home_open_earn_slots_button" else "wallet_open_earn_slots_button"
+
+    Surface(
+        color = cardBg,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.5.dp, borderColor),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onOpenEarnHub)
+            .testTag(cardTestTag)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(EmeraldWin.copy(alpha = 0.28f), ContestPurple.copy(alpha = 0.28f))
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.CardGiftcard,
+                        contentDescription = stringResource(R.string.earn_slot_title),
+                        tint = if (darkTheme) CoinGold else ContestPurple,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.earn_slot_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = titleColor,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Surface(
+                            color = badgeBg,
+                            shape = RoundedCornerShape(4.dp)
+                        ) {
+                            Text(
+                                text = if (readyCount > 0) "$readyCount READY" else "BONUS",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = badgeTextColor,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = stringResource(R.string.earn_slot_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = subtitleColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Surface(
+                    color = EmeraldWin,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onOpenEarnHub)
+                        .testTag(ctaTestTag)
+                ) {
+                    Text(
+                        text = stringResource(R.string.earn_slot_open),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ArenaObsidian,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (hasWatchAds) {
+                    EarnSlotMiniChip(
+                        icon = Icons.Filled.PlayCircleFilled,
+                        label = "Ads $adsLeft/${settings.dailyAdLimit}",
+                        accent = EmeraldWin,
+                        bgColor = chipBg,
+                        borderColor = EmeraldWin.copy(alpha = 0.45f),
+                        textColor = titleColor,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (hasStreak) {
+                    EarnSlotMiniChip(
+                        icon = Icons.Filled.LocalFireDepartment,
+                        label = if (canCheckIn) "Day $streakDay!" else "Day $streakDay ✓",
+                        accent = BlazeOrange,
+                        bgColor = chipBg,
+                        borderColor = BlazeOrange.copy(alpha = 0.45f),
+                        textColor = titleColor,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (hasSpin) {
+                    EarnSlotMiniChip(
+                        icon = Icons.Filled.Casino,
+                        label = "Spin $totalSpinsLeft",
+                        accent = if (darkTheme) CoinGold else ContestPurple,
+                        bgColor = chipBg,
+                        borderColor = ContestPurple.copy(alpha = 0.5f),
+                        textColor = titleColor,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (hasTasks) {
+                    val offerLabel = if (activeTasks.isNotEmpty()) "Apps ${activeTasks.size}" else "Offers"
+                    EarnSlotMiniChip(
+                        icon = Icons.Filled.TaskAlt,
+                        label = offerLabel,
+                        accent = EmeraldWin,
+                        bgColor = chipBg,
+                        borderColor = EmeraldWin.copy(alpha = 0.45f),
+                        textColor = titleColor,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EarnSlotMiniChip(
+    icon: ImageVector,
+    label: String,
+    accent: Color,
+    bgColor: Color,
+    borderColor: Color,
+    textColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = bgColor,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, borderColor),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(13.dp)
+            )
+            Spacer(modifier = Modifier.size(4.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = textColor,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+fun PlayerEarnHubScreen(
+    profile: UserProfile,
+    settings: AppSettings,
+    adRewardState: AdRewardState?,
+    dailyBonusState: DailyBonusState?,
+    activeTasks: List<AppTask>,
+    myTaskClaims: List<TaskClaim>,
+    isBusy: Boolean,
+    onClaimWatchedAdReward: () -> Unit,
+    onClaimDailyCheckIn: () -> Unit,
+    onClaimSpinReward: (Long, Boolean) -> Unit,
+    onSubmitTaskClaim: (AppTask, String, () -> Unit) -> Unit,
+    onBackToHome: () -> Unit,
+    onOpenWallet: () -> Unit,
+    onCopyFeedback: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var showSpinWheelDialog by rememberSaveable { mutableStateOf(false) }
+
+    BackHandler { onBackToHome() }
+
+    val nowMs = System.currentTimeMillis()
+    val adsWatchedToday = (adRewardState?.effectiveAdsWatchedToday(nowMs) ?: 0L)
+        .coerceIn(0L, settings.dailyAdLimit.coerceAtLeast(1L))
+    val adsRemaining = if (settings.hasWatchAndEarnEnabled) {
+        (settings.dailyAdLimit - adsWatchedToday).coerceAtLeast(0L)
+    } else {
+        0L
+    }
+    val canCheckIn = settings.hasDailyStreakEnabled && (dailyBonusState?.canCheckInNow(nowMs) ?: true)
+    val streakDay = if (canCheckIn) {
+        dailyBonusState?.nextStreakDay(nowMs) ?: 1L
+    } else {
+        (dailyBonusState?.displayedCompletedDays(nowMs) ?: 0L)
+    }
+    val freeSpinsLeft = if (settings.hasSpinEnabled) {
+        (settings.dailyFreeSpins - (dailyBonusState?.effectiveFreeSpinsToday(nowMs) ?: 0L)).coerceAtLeast(0L)
+    } else {
+        0L
+    }
+    val adSpinsAvailable = settings.adsEnabled && settings.unityGameId.isNotBlank() && settings.dailyAdSpins > 0L
+    val adSpinsLeft = if (settings.hasSpinEnabled && adSpinsAvailable) {
+        (settings.dailyAdSpins - (dailyBonusState?.effectiveAdSpinsToday(nowMs) ?: 0L)).coerceAtLeast(0L)
+    } else {
+        0L
+    }
+    val totalSpinsLeft = freeSpinsLeft + adSpinsLeft
+    val hasTasksSection = settings.tasksEnabled && (activeTasks.isNotEmpty() || settings.hasOfferwallConfigured)
+    val totalBonusEarnedHere = remember(adRewardState, dailyBonusState, myTaskClaims) {
+        (adRewardState?.totalAdEarnings ?: 0L) +
+            (dailyBonusState?.totalStreakEarnings ?: 0L) +
+            (dailyBonusState?.totalSpinEarnings ?: 0L) +
+            myTaskClaims.filter { it.status == "Approved" }.sumOf { it.rewardBonus }
+    }
+    val hasAnyFeature = settings.hasWatchAndEarnEnabled ||
+        settings.hasDailyStreakEnabled ||
+        settings.hasSpinEnabled ||
+        hasTasksSection
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = ArenaObsidian,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(ArenaHeaderNavy)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    IconButton(
+                        onClick = onBackToHome,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("back_from_earn_hub_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back to Home",
+                            tint = TextPrimary
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.earn_hub_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Surface(
+                    color = EmeraldWinContainer,
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, EmeraldWin.copy(alpha = 0.5f)),
+                    modifier = Modifier
+                        .padding(end = 6.dp)
+                        .clip(RoundedCornerShape(50))
+                        .clickable(onClick = onOpenWallet)
+                        .testTag("earn_hub_wallet_pill")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.AccountBalanceWallet,
+                            contentDescription = "Open Wallet",
+                            tint = EmeraldWin,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "₹${profile.wallet}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = EmeraldWin,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+            }
+        },
+        bottomBar = {
+            UnityBannerAdSlot(settings = settings)
+        }
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            item {
+                Surface(
+                    color = ArenaSlateDark,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, EmeraldWin.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("earn_hub_summary_card")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        ArenaHeaderNavy,
+                                        EmeraldWin.copy(alpha = 0.14f)
+                                    )
+                                )
+                            )
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(CoinGold.copy(alpha = 0.18f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.CardGiftcard,
+                                        contentDescription = null,
+                                        tint = CoinGold,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        text = "Daily Bonus & Tasks Slot",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = TextPrimary,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                    Text(
+                                        text = "Bonus credits work in Ludo & Tournaments",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextSecondary
+                                    )
+                                }
+                            }
+                            Surface(
+                                color = CoinGold.copy(alpha = 0.2f),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    text = "₹$totalBonusEarnedHere Earned",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = CoinGold,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            EarnHubStatBox(
+                                label = "Ads Left",
+                                value = if (settings.hasWatchAndEarnEnabled) "$adsRemaining" else "Off",
+                                accent = EmeraldWin,
+                                modifier = Modifier.weight(1f)
+                            )
+                            EarnHubStatBox(
+                                label = "Streak",
+                                value = if (settings.hasDailyStreakEnabled) "D$streakDay/7" else "Off",
+                                accent = BlazeOrange,
+                                modifier = Modifier.weight(1f)
+                            )
+                            EarnHubStatBox(
+                                label = "Spins",
+                                value = if (settings.hasSpinEnabled) "$totalSpinsLeft" else "Off",
+                                accent = CoinGold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            EarnHubStatBox(
+                                label = "Apps",
+                                value = if (hasTasksSection) "${activeTasks.size}" else "0",
+                                accent = EmeraldWin,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (settings.hasWatchAndEarnEnabled) {
+                item {
+                    WatchAdEarnCard(
+                        settings = settings,
+                        adRewardState = adRewardState,
+                        isBusy = isBusy,
+                        darkTheme = true,
+                        onClaimReward = onClaimWatchedAdReward,
+                        onFeedback = onCopyFeedback
+                    )
+                }
+            }
+
+            if (settings.hasDailyStreakEnabled) {
+                item {
+                    DailyCheckInStreakCard(
+                        settings = settings,
+                        dailyBonusState = dailyBonusState,
+                        isBusy = isBusy,
+                        darkTheme = true,
+                        onClaimCheckIn = onClaimDailyCheckIn
+                    )
+                }
+            }
+
+            if (settings.hasSpinEnabled) {
+                item {
+                    SpinWheelPromoCard(
+                        settings = settings,
+                        dailyBonusState = dailyBonusState,
+                        isBusy = isBusy,
+                        darkTheme = true,
+                        onOpenWheel = { showSpinWheelDialog = true }
+                    )
+                }
+            }
+
+            if (hasTasksSection) {
+                item {
+                    InstallEarnTasksCard(
+                        profile = profile,
+                        settings = settings,
+                        activeTasks = activeTasks,
+                        myClaims = myTaskClaims,
+                        isBusy = isBusy,
+                        darkTheme = true,
+                        onSubmitClaim = onSubmitTaskClaim,
+                        onFeedback = onCopyFeedback
+                    )
+                }
+            }
+
+            if (!hasAnyFeature) {
+                item {
+                    EmptyArenaState(
+                        title = "No Daily Tasks Active",
+                        subtitle = "Admin has temporarily paused Watch Ads, Daily Check-in, Spin Wheel, and App Offers."
+                    )
+                }
+            }
+
+            item {
+                Spacer(modifier = Modifier.height(6.dp))
+            }
+        }
+    }
+
+    if (showSpinWheelDialog) {
+        LuckySpinWheelDialog(
+            settings = settings,
+            dailyBonusState = dailyBonusState,
+            isBusy = isBusy,
+            onClaimSpinReward = onClaimSpinReward,
+            onFeedback = onCopyFeedback,
+            onDismiss = { showSpinWheelDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun EarnHubStatBox(
+    label: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = ArenaSlateSurface,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, ArenaSlateBorder),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleSmall,
+                color = accent,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}

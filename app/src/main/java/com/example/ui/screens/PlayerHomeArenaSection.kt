@@ -79,10 +79,6 @@ import com.example.data.model.MatchRegistration
 import com.example.data.model.TaskClaim
 import com.example.data.model.TournamentMatch
 import com.example.data.model.UserProfile
-import com.example.ui.components.DailyCheckInStreakCard
-import com.example.ui.components.InstallEarnTasksCard
-import com.example.ui.components.LuckySpinWheelDialog
-import com.example.ui.components.SpinWheelPromoCard
 import com.example.ui.theme.ArenaInkDark
 import com.example.ui.theme.ArenaObsidian
 import com.example.ui.theme.ArenaSlateBorder
@@ -135,26 +131,20 @@ fun PlayerHomeArenaSection(
     adRewardState: AdRewardState? = null,
     dailyBonusState: DailyBonusState? = null,
     activeTasks: List<AppTask> = emptyList(),
-    myTaskClaims: List<TaskClaim> = emptyList(),
-    isBusy: Boolean = false,
     activeLudoBoards: List<LudoRoom> = emptyList(),
     onOpenLudoBoard: (LudoRoom) -> Unit = {},
     onOpenArenaFilter: (ArenaFilterSelection) -> Unit,
     onOpenLudo: (String) -> Unit = {},
+    onOpenEarnHub: () -> Unit = {},
     onOpenWallet: () -> Unit,
     onOpenRefer: () -> Unit,
     onOpenProfile: () -> Unit,
-    onClaimWatchedAdReward: () -> Unit = {},
-    onClaimDailyCheckIn: () -> Unit = {},
-    onClaimSpinReward: (Long, Boolean) -> Unit = { _, _ -> },
-    onSubmitTaskClaim: (AppTask, String, () -> Unit) -> Unit = { _, _, _ -> },
     onCopyFeedback: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var showTopPlayersDialog by rememberSaveable { mutableStateOf(false) }
     var showContactDialog by rememberSaveable { mutableStateOf(false) }
-    var showSpinWheelDialog by rememberSaveable { mutableStateOf(false) }
 
     val esportLiveMatches = remember(liveMatches) {
         liveMatches.filter { it.game != GameTitle.LUDO.label }
@@ -375,56 +365,15 @@ fun PlayerHomeArenaSection(
             }
         }
 
-        // 2b. Watch Ad & Earn Daily Bonus
-        if (settings.hasWatchAndEarnEnabled) {
-            item {
-                WatchAdEarnCard(
-                    settings = settings,
-                    adRewardState = adRewardState,
-                    isBusy = isBusy,
-                    darkTheme = true,
-                    onClaimReward = onClaimWatchedAdReward,
-                    onFeedback = onCopyFeedback
-                )
-            }
-        }
-
-        // 2c. 7-Day Daily Check-in Streak & Lucky Spin Wheel
-        if (settings.hasDailyStreakEnabled) {
-            item {
-                DailyCheckInStreakCard(
-                    settings = settings,
-                    dailyBonusState = dailyBonusState,
-                    isBusy = isBusy,
-                    darkTheme = true,
-                    onClaimCheckIn = onClaimDailyCheckIn
-                )
-            }
-        }
-
-        if (settings.hasSpinEnabled) {
-            item {
-                SpinWheelPromoCard(
-                    settings = settings,
-                    dailyBonusState = dailyBonusState,
-                    isBusy = isBusy,
-                    darkTheme = true,
-                    onOpenWheel = { showSpinWheelDialog = true }
-                )
-            }
-        }
-
-        // 2d. Partner App Install & Registration Tasks + Offerwall
+        // 2b. Compact Daily Tasks, Ads & Spin Slot Entry Card
         item {
-            InstallEarnTasksCard(
-                profile = profile,
+            EarnBonusSlotBannerCard(
                 settings = settings,
+                adRewardState = adRewardState,
+                dailyBonusState = dailyBonusState,
                 activeTasks = activeTasks,
-                myClaims = myTaskClaims,
-                isBusy = isBusy,
                 darkTheme = true,
-                onSubmitClaim = onSubmitTaskClaim,
-                onFeedback = onCopyFeedback
+                onOpenEarnHub = onOpenEarnHub
             )
         }
 
@@ -685,17 +634,6 @@ fun PlayerHomeArenaSection(
         FireBetalSupportDialog(
             onCopyFeedback = onCopyFeedback,
             onDismiss = { showContactDialog = false }
-        )
-    }
-
-    if (showSpinWheelDialog) {
-        LuckySpinWheelDialog(
-            settings = settings,
-            dailyBonusState = dailyBonusState,
-            isBusy = isBusy,
-            onClaimSpinReward = onClaimSpinReward,
-            onFeedback = onCopyFeedback,
-            onDismiss = { showSpinWheelDialog = false }
         )
     }
 }
