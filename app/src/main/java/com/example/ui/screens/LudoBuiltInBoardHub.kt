@@ -250,7 +250,7 @@ fun LudoBuiltInBoardHub(
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        listOf(0L, 10L, 20L, 50L, 100L).forEach { preset ->
+                        (listOf(0L) + LudoRoom.QUICK_ENTRY_TIERS).forEach { preset ->
                             val selected = customEntryText.isBlank() && selectedEntry == preset
                             FilterChip(
                                 selected = selected,

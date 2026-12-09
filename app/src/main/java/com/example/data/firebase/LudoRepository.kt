@@ -290,6 +290,61 @@ class LudoRepository(
         }
     }
 
+    sealed interface MatchmakingStartResult {
+        data class Joined(val roomId: String) : MatchmakingStartResult
+        data class Waiting(val roomId: String) : MatchmakingStartResult
+    }
+
+    suspend fun findAndJoinOrCreateMatchmakingRoom(
+        profile: UserProfile,
+        entry: Long
+    ): Result<MatchmakingStartResult> {
+        return try {
+            val uid = requireUserId()
+            check(uid == profile.userId) { "Signed-in user changed." }
+            require(entry in 0L..10_000L) { "Ludo entry fee must be between ₹0 and ₹10,000." }
+
+            val nowMs = System.currentTimeMillis()
+            val waitingDocs = db.collection("ludoRooms")
+                .whereEqualTo("status", LudoRoomStatus.WAITING.wireValue)
+                .get()
+                .await()
+                .toObjects(LudoRoom::class.java)
+
+            val candidate = waitingDocs
+                .filter { room ->
+                    !room.isTournamentBoard &&
+                        room.entry == entry &&
+                        room.hostUid != uid &&
+                        room.hostUid.isNotBlank() &&
+                        run {
+                            val tsMs = room.updatedAt?.toDate()?.time
+                                ?: room.createdAt?.toDate()?.time
+                                ?: nowMs
+                            (nowMs - tsMs) <= 5L * 60_000L
+                        }
+                }
+                .sortedByDescending { it.updatedAt?.toDate()?.time ?: it.createdAt?.toDate()?.time ?: 0L }
+                .firstOrNull()
+
+            if (candidate != null) {
+                val joinRes = joinLudoRoom(candidate.id, profile)
+                if (joinRes.isSuccess) {
+                    return Result.success(MatchmakingStartResult.Joined(candidate.id))
+                }
+            }
+
+            createLudoRoom(profile, entry).map { newRoomId ->
+                MatchmakingStartResult.Waiting(newRoomId)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "ludoRooms")
+            Result.failure(e)
+        }
+    }
+
     suspend fun cancelWaitingRoom(roomId: String): Result<Unit> {
         val path = "ludoRooms/$roomId"
         return try {

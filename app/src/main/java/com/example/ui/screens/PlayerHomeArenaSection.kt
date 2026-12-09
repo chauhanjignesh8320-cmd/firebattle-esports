@@ -481,7 +481,7 @@ fun PlayerHomeArenaSection(
                                     shape = RoundedCornerShape(4.dp)
                                 ) {
                                     Text(
-                                        text = if (ludoLiveMatches.isNotEmpty()) "${ludoLiveMatches.size} LIVE" else "SLOTS",
+                                        text = if (ludoLiveMatches.isNotEmpty()) "${ludoLiveMatches.size} LIVE" else "24×7 OPEN",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = EmeraldWin,
                                         fontWeight = FontWeight.ExtraBold,
@@ -490,7 +490,7 @@ fun PlayerHomeArenaSection(
                                 }
                             }
                             Text(
-                                text = "Separate Ludo Slots: 1vs1, 2vs2, 3vs3, 4vs4",
+                                text = "₹5 – ₹1,000 Instant Tables + 1vs1..4vs4 Slots",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary,
                                 maxLines = 1,

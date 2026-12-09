@@ -13,17 +13,20 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Casino
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -31,9 +34,12 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,6 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -76,10 +83,12 @@ import com.example.ui.theme.ArenaWhiteCard
 import com.example.ui.theme.BlazeOrange
 import com.example.ui.theme.CoinGold
 import com.example.ui.theme.ContestPurple
+import com.example.ui.theme.CrimsonReject
 import com.example.ui.theme.EmeraldWin
 import com.example.ui.theme.EmeraldWinContainer
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.viewmodel.LudoMatchmakingState
 import com.example.ui.viewmodel.LudoViewModel
 
 @Composable
@@ -106,6 +115,7 @@ fun LudoArenaScreen(
 ) {
     val context = LocalContext.current
     val localState by ludoViewModel.localState.collectAsStateWithLifecycle()
+    val matchmakingState by ludoViewModel.matchmakingState.collectAsStateWithLifecycle()
     val activeRoomId by ludoViewModel.activeRoomId.collectAsStateWithLifecycle()
     val activeRoomState by ludoViewModel.activeOnlineRoomState.collectAsStateWithLifecycle()
     val waitingRoomsState by ludoViewModel.waitingRoomsState.collectAsStateWithLifecycle()
@@ -121,11 +131,24 @@ fun LudoArenaScreen(
     }
 
     val myRegByMatch = remember(myRegistrations) { myRegistrations.associateBy { it.matchId } }
+    val waitingQuickTables = remember(waitingRoomsState) {
+        (waitingRoomsState as? UiState.Success)?.data
+            ?.filter { !it.isTournamentBoard }
+            .orEmpty()
+    }
+    val waitingCountByEntry = remember(waitingQuickTables, profile.userId) {
+        waitingQuickTables
+            .filter { it.hostUid != profile.userId }
+            .groupingBy { it.entry }
+            .eachCount()
+    }
     val isLocalActive = localState.mode == LudoPlayMode.VS_BOT || localState.mode == LudoPlayMode.PASS_AND_PLAY
     val isOnlineActive = !activeRoomId.isNullOrBlank()
+    val isSearchingMatch = matchmakingState.isSearching
 
     val navigateBackStep = {
         when {
+            isSearchingMatch -> ludoViewModel.cancelMatchmaking()
             isLocalActive -> ludoViewModel.exitLocalMatch()
             isOnlineActive -> ludoViewModel.closeActiveRoom()
             showBoardHub -> showBoardHub = false
@@ -165,7 +188,8 @@ fun LudoArenaScreen(
                 val activeRoomObj = (activeRoomState as? UiState.Success)?.data
                 Text(
                     text = when {
-                        localState.mode == LudoPlayMode.VS_BOT -> "Ludo vs Smart Bot"
+                        isSearchingMatch -> "Finding Ludo Opponent..."
+                        localState.mode == LudoPlayMode.VS_BOT -> "Ludo vs Computer (FireBot)"
                         localState.mode == LudoPlayMode.PASS_AND_PLAY -> "Ludo Pass & Play"
                         isOnlineActive && activeRoomObj?.isTournamentBoard == true ->
                             "Board #${activeRoomObj.boardNumber} • Ludo"
@@ -185,7 +209,7 @@ fun LudoArenaScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (!showBoardHub && !isLocalActive && !isOnlineActive) {
+                if (!showBoardHub && !isLocalActive && !isOnlineActive && !isSearchingMatch) {
                     Surface(
                         color = BlazeOrange,
                         shape = RoundedCornerShape(50),
@@ -252,6 +276,15 @@ fun LudoArenaScreen(
                 .fillMaxWidth()
         ) {
             when {
+                isSearchingMatch -> {
+                    LudoMatchmakingSearchStage(
+                        state = matchmakingState,
+                        isBusy = isBusy,
+                        onPlayBotNow = { ludoViewModel.switchMatchmakingToBotNow(profile.ign) },
+                        onCancelSearch = { ludoViewModel.cancelMatchmaking() }
+                    )
+                }
+
                 isLocalActive -> {
                     val winnerName = when (localState.winnerSlot) {
                         0 -> localState.hostName
@@ -264,7 +297,7 @@ fun LudoArenaScreen(
                         true
                     }
                     LudoMatchBoardStage(
-                        modeBadge = if (localState.mode == LudoPlayMode.VS_BOT) "PRACTICE BOT" else "2P PASS & PLAY",
+                        modeBadge = if (localState.mode == LudoPlayMode.VS_BOT) "VS COMPUTER (FAIR BOT)" else "2P PASS & PLAY",
                         hostName = localState.hostName,
                         guestName = localState.guestName,
                         isBotOpponent = localState.mode == LudoPlayMode.VS_BOT,
@@ -452,11 +485,23 @@ fun LudoArenaScreen(
                 myRegByMatch = myRegByMatch,
                 activeLudoBoards = activeLudoBoards,
                 ludoBoardByMatchId = ludoBoardByMatchId,
+                waitingCountByEntry = waitingCountByEntry,
                 feedFilter = feedFilter,
                 formatFilter = formatFilter,
                 isMatchBusy = isMatchBusy || isBusy,
                 onSelectFeed = { feedFilter = it },
                 onSelectFormat = { formatFilter = it },
+                onQuickPlayTier = { entry ->
+                    if (!hasInternetConnection(context)) {
+                        onCopyFeedback("Turn on internet to play ₹$entry Ludo.")
+                    } else if (entry > profile.wallet) {
+                        onCopyFeedback("Need ₹$entry in Wallet (have ₹${profile.wallet}). Opening Wallet...")
+                        onOpenWallet()
+                    } else {
+                        ludoViewModel.quickPlayEntryTier(profile, entry)
+                    }
+                },
+                onPlayFreeBot = { ludoViewModel.startBotMatch(profile.ign) },
                 onJoinMatchClick = onRequestJoinMatch,
                 onViewMoreMatchClick = onInspectMatch,
                 onPlayLudoMatch = onPlayLudoMatch,
@@ -466,7 +511,7 @@ fun LudoArenaScreen(
             }
         }
 
-        if (!isLocalActive && !isOnlineActive) {
+        if (!isLocalActive && !isOnlineActive && !isSearchingMatch) {
             UnityBannerAdSlot(settings = settings)
         }
     }
@@ -481,11 +526,14 @@ private fun LudoSlotsTournamentFeed(
     myRegByMatch: Map<String, MatchRegistration>,
     activeLudoBoards: List<LudoRoom>,
     ludoBoardByMatchId: Map<String, LudoRoom>,
+    waitingCountByEntry: Map<Long, Int>,
     feedFilter: String,
     formatFilter: String,
     isMatchBusy: Boolean,
     onSelectFeed: (String) -> Unit,
     onSelectFormat: (String) -> Unit,
+    onQuickPlayTier: (Long) -> Unit,
+    onPlayFreeBot: () -> Unit,
     onJoinMatchClick: (TournamentMatch) -> Unit,
     onViewMoreMatchClick: (TournamentMatch) -> Unit,
     onPlayLudoMatch: (TournamentMatch, MatchRegistration) -> Unit,
@@ -503,6 +551,7 @@ private fun LudoSlotsTournamentFeed(
             else -> byFormat
         }
     }
+    val tierRows = remember { LudoRoom.QUICK_ENTRY_TIERS.chunked(3) }
 
     Column(
         modifier = Modifier
@@ -584,16 +633,145 @@ private fun LudoSlotsTournamentFeed(
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            if (feedFilter == "Upcoming") {
+                item {
+                    Surface(
+                        color = ArenaSlateDark,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.2.dp, CoinGold.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "24×7 QUICK LUDO TABLES",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = CoinGold,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                    Text(
+                                        text = "Always open! Tap a slot to search live player (auto-switches to Computer Bot if empty).",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary
+                                    )
+                                }
+                                Surface(
+                                    color = EmeraldWinContainer,
+                                    shape = RoundedCornerShape(6.dp)
+                                ) {
+                                    Text(
+                                        text = "ALWAYS OPEN",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = EmeraldWin,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+
+                            tierRows.forEach { rowTiers ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    rowTiers.forEach { tierEntry ->
+                                        val prize = LudoRoom.calculatePrizePool(tierEntry)
+                                        val waitingCount = waitingCountByEntry[tierEntry] ?: 0
+                                        Surface(
+                                            color = ArenaObsidian,
+                                            shape = RoundedCornerShape(12.dp),
+                                            border = BorderStroke(
+                                                width = if (waitingCount > 0) 1.5.dp else 1.dp,
+                                                color = if (waitingCount > 0) EmeraldWin else ArenaSlateBorder
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 84.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable(enabled = !isMatchBusy) {
+                                                    onQuickPlayTier(tierEntry)
+                                                }
+                                                .testTag("ludo_quick_tier_$tierEntry")
+                                        ) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 6.dp, vertical = 10.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Text(
+                                                    text = "₹$tierEntry",
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    color = TextPrimary,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    maxLines = 1
+                                                )
+                                                Text(
+                                                    text = "Win ₹$prize",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = EmeraldWin,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1
+                                                )
+                                                Surface(
+                                                    color = if (waitingCount > 0) EmeraldWin else BlazeOrange,
+                                                    shape = RoundedCornerShape(50)
+                                                ) {
+                                                    Text(
+                                                        text = if (waitingCount > 0) "$waitingCount Live" else "Play",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (waitingCount > 0) ArenaObsidian else ArenaWhiteCard,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            OutlinedButton(
+                                onClick = onPlayFreeBot,
+                                border = BorderStroke(1.dp, CoinGold.copy(alpha = 0.6f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("ludo_quick_free_bot_button")
+                            ) {
+                                Icon(Icons.Filled.SmartToy, contentDescription = null, tint = CoinGold, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Free Practice vs Computer (FireBot)", color = CoinGold, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+
             if (filteredMatches.isEmpty()) {
                 item {
                     EmptyArenaState(
                         title = when {
-                            formatFilter != "All" -> "No $formatFilter Ludo Matches Yet"
+                            formatFilter != "All" -> "No $formatFilter Tournament Slots Yet"
                             feedFilter == "Ongoing" -> "No Ongoing Ludo Matches"
                             feedFilter == "Results" -> "No Ludo Results Yet"
-                            else -> "No Ludo Slots Open Yet"
+                            else -> "All 9 Daily Quick Ludo Slots Ready Above"
                         },
-                        subtitle = "Admin can publish Ludo 1vs1, 2vs2, 3vs3 & 4vs4 slot matches from Admin Panel — join a slot and play directly inside our app!",
+                        subtitle = if (feedFilter == "Upcoming") {
+                            "Tap any ₹5 – ₹1,000 table above to play 24×7, or check back when Admin publishes scheduled Ludo tournaments."
+                        } else {
+                            "Join a quick ₹5 – ₹1,000 table or scheduled Ludo tournament to track live boards and results here."
+                        },
                         useLightCard = true
                     )
                 }
@@ -639,7 +817,7 @@ private fun LudoSlotsTournamentFeed(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Play vs Smart Bot, Pass & Play or Room Code",
+                                text = "Room Code Tables, Pass & Play or Computer Bot",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary
                             )
@@ -647,6 +825,117 @@ private fun LudoSlotsTournamentFeed(
                         Spacer(modifier = Modifier.width(8.dp))
                         Icon(Icons.Filled.Casino, contentDescription = null, tint = BlazeOrange)
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LudoMatchmakingSearchStage(
+    state: LudoMatchmakingState,
+    isBusy: Boolean,
+    onPlayBotNow: () -> Unit,
+    onCancelSearch: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(20.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Surface(
+            color = ArenaSlateDark,
+            shape = RoundedCornerShape(20.dp),
+            border = BorderStroke(1.5.dp, BlazeOrange.copy(alpha = 0.7f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Surface(
+                    color = BlazeOrange.copy(alpha = 0.16f),
+                    shape = CircleShape,
+                    modifier = Modifier.size(72.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(
+                            color = BlazeOrange,
+                            strokeWidth = 3.5.dp,
+                            modifier = Modifier.size(56.dp)
+                        )
+                        Text(
+                            text = "${state.secondsRemaining}s",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = CoinGold,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+
+                Text(
+                    text = "Searching Live Opponent...",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = TextPrimary,
+                    fontWeight = FontWeight.ExtraBold,
+                    textAlign = TextAlign.Center
+                )
+
+                Text(
+                    text = "Entry: ₹${state.entry}  •  1v1 Win Prize: ₹${state.prizePool}",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = EmeraldWin,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+
+                LinearProgressIndicator(
+                    progress = { (state.secondsRemaining.coerceIn(0, 10)) / 10f },
+                    color = BlazeOrange,
+                    trackColor = ArenaObsidian,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(50))
+                )
+
+                Text(
+                    text = "If no live player joins in ${state.secondsRemaining}s, your ₹${state.entry} entry is safely refunded and a fair match vs Computer (FireBot) starts automatically.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                    textAlign = TextAlign.Center
+                )
+
+                Button(
+                    enabled = !isBusy,
+                    onClick = onPlayBotNow,
+                    colors = ButtonDefaults.buttonColors(containerColor = BlazeOrange, contentColor = ArenaWhiteCard),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("ludo_matchmaking_play_bot_now")
+                ) {
+                    Icon(Icons.Filled.SmartToy, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Play vs Computer Now (Refund ₹${state.entry})", fontWeight = FontWeight.ExtraBold)
+                }
+
+                TextButton(
+                    enabled = !isBusy,
+                    onClick = onCancelSearch,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("ludo_matchmaking_cancel_button")
+                ) {
+                    Text(
+                        text = "Cancel & Refund ₹${state.entry}",
+                        color = CrimsonReject,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }

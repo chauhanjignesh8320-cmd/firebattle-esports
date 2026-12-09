@@ -57,6 +57,8 @@ data class LudoRoom(
         get() = matchId.isNotBlank() && boardNumber > 0L
 
     companion object {
+        val QUICK_ENTRY_TIERS: List<Long> = listOf(5L, 10L, 20L, 30L, 40L, 50L, 100L, 200L, 1000L)
+
         fun calculatePrizePool(entry: Long): Long =
             if (entry <= 0L) 0L else (entry * 2L * 90L) / 100L
     }
