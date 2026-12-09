@@ -10,6 +10,7 @@ import com.example.data.firebase.PhonePeGatewayClient
 import com.example.data.firebase.PhonePeVerifyResult
 import com.example.data.model.AdRewardState
 import com.example.data.model.AppSettings
+import com.example.data.model.DailyBonusState
 import com.example.data.model.DepositRequest
 import com.example.data.model.MatchRegistration
 import com.example.data.model.ReferralRecord
@@ -102,6 +103,10 @@ class PlayerViewModel(
         .toUiState("ad rewards")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(null))
 
+    val dailyBonusState: StateFlow<UiState<DailyBonusState?>> = repository.observeDailyBonusState(currentUserId)
+        .toUiState("daily bonus")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(null))
+
     private var referralCodeEnsured = false
     private var installHeartbeatRecorded = false
 
@@ -181,6 +186,48 @@ class PlayerViewModel(
                     },
                     onFailure = { err ->
                         _events.tryEmit(err.localizedMessage ?: "Could not claim ad reward right now.")
+                    }
+                )
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun claimDailyCheckIn(onClaimed: (Long, Long) -> Unit = { _, _ -> }) {
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val result = repository.claimDailyCheckInAtomic()
+                result.fold(
+                    onSuccess = { (day, amount) ->
+                        _events.tryEmit("🔥 Day $day Streak Claimed! +₹$amount Bonus added to wallet!")
+                        onClaimed(day, amount)
+                    },
+                    onFailure = { err ->
+                        _events.tryEmit(err.localizedMessage ?: "Could not claim daily check-in right now.")
+                    }
+                )
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun claimSpinReward(prizeAmount: Long, isAdSpin: Boolean, onCredited: (Long) -> Unit = {}) {
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val result = repository.claimSpinRewardAtomic(prizeAmount, isAdSpin)
+                result.fold(
+                    onSuccess = { credited ->
+                        _events.tryEmit("🎡 Lucky Spin Won ₹$credited Bonus!")
+                        onCredited(credited)
+                    },
+                    onFailure = { err ->
+                        _events.tryEmit(err.localizedMessage ?: "Could not claim spin reward right now.")
                     }
                 )
             } finally {

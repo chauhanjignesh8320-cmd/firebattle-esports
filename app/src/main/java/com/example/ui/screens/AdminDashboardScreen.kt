@@ -1704,6 +1704,27 @@ private fun AdminSettingsCard(
     var dailyAdLimit by rememberSaveable(initialSettings.dailyAdLimit) {
         mutableStateOf(initialSettings.dailyAdLimit.toString())
     }
+    var dailyStreakEnabled by rememberSaveable(initialSettings.dailyStreakEnabled) {
+        mutableStateOf(initialSettings.dailyStreakEnabled)
+    }
+    var dailyStreakBaseReward by rememberSaveable(initialSettings.dailyStreakBaseReward) {
+        mutableStateOf(initialSettings.dailyStreakBaseReward.toString())
+    }
+    var dailyStreakDay7Reward by rememberSaveable(initialSettings.dailyStreakDay7Reward) {
+        mutableStateOf(initialSettings.dailyStreakDay7Reward.toString())
+    }
+    var spinEnabled by rememberSaveable(initialSettings.spinEnabled) {
+        mutableStateOf(initialSettings.spinEnabled)
+    }
+    var dailyFreeSpins by rememberSaveable(initialSettings.dailyFreeSpins) {
+        mutableStateOf(initialSettings.dailyFreeSpins.toString())
+    }
+    var dailyAdSpins by rememberSaveable(initialSettings.dailyAdSpins) {
+        mutableStateOf(initialSettings.dailyAdSpins.toString())
+    }
+    var spinMaxReward by rememberSaveable(initialSettings.spinMaxReward) {
+        mutableStateOf(initialSettings.spinMaxReward.toString())
+    }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = EmeraldWin,
@@ -2253,6 +2274,158 @@ private fun AdminSettingsCard(
                 }
             }
 
+            Text(
+                text = "Daily Check-in Streak & Lucky Spin (Player Retention)",
+                style = MaterialTheme.typography.titleMedium,
+                color = BlazeOrange,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+            Surface(
+                color = ArenaSlateSurface,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, if (dailyStreakEnabled || spinEnabled) CoinGold.copy(alpha = 0.5f) else ArenaSlateBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "7-Day Daily Check-in Streak",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Gives Day 1..Day 7 Bonus (used for Ludo & Matches only, non-withdrawable).",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = dailyStreakEnabled,
+                            onCheckedChange = { dailyStreakEnabled = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = ArenaObsidian,
+                                checkedTrackColor = BlazeOrange
+                            ),
+                            modifier = Modifier.testTag("settings_daily_streak_switch")
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = dailyStreakBaseReward,
+                            onValueChange = { dailyStreakBaseReward = it.filter { ch -> ch.isDigit() }.take(1) },
+                            label = { Text("Day 1 Base (₹1-5)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_streak_base_input")
+                        )
+                        OutlinedTextField(
+                            value = dailyStreakDay7Reward,
+                            onValueChange = { dailyStreakDay7Reward = it.filter { ch -> ch.isDigit() }.take(2) },
+                            label = { Text("Day 7 Mega (₹1-50)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_streak_day7_input")
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Lucky Spin & Win Wheel",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Daily free spin + extra spins unlocked via Rewarded Video Ads.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = spinEnabled,
+                            onCheckedChange = { spinEnabled = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = ArenaObsidian,
+                                checkedTrackColor = CoinGold
+                            ),
+                            modifier = Modifier.testTag("settings_spin_enabled_switch")
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = dailyFreeSpins,
+                            onValueChange = { dailyFreeSpins = it.filter { ch -> ch.isDigit() }.take(1) },
+                            label = { Text("Free (0-5)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_free_spins_input")
+                        )
+                        OutlinedTextField(
+                            value = dailyAdSpins,
+                            onValueChange = { dailyAdSpins = it.filter { ch -> ch.isDigit() }.take(2) },
+                            label = { Text("Ad Spins") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_ad_spins_input")
+                        )
+                        OutlinedTextField(
+                            value = spinMaxReward,
+                            onValueChange = { spinMaxReward = it.filter { ch -> ch.isDigit() }.take(2) },
+                            label = { Text("Max ₹ (1-50)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_spin_max_input")
+                        )
+                    }
+                    val previewBase = (dailyStreakBaseReward.toLongOrNull() ?: 1L).coerceIn(1L, 5L)
+                    val previewDay7 = (dailyStreakDay7Reward.toLongOrNull() ?: 10L).coerceIn(1L, 50L)
+                    val previewWeekPool = (1L..6L).sumOf { it * previewBase } + previewDay7
+                    val previewFree = (dailyFreeSpins.toLongOrNull() ?: 1L).coerceIn(0L, 5L)
+                    val previewAdSpins = (dailyAdSpins.toLongOrNull() ?: 2L).coerceIn(0L, 10L)
+                    val previewMaxSpin = (spinMaxReward.toLongOrNull() ?: 10L).coerceIn(1L, 50L)
+                    Text(
+                        text = "Streak: ₹$previewBase..₹${6 * previewBase} + Day 7 ₹$previewDay7 (₹$previewWeekPool/wk) • Spin: $previewFree Free + $previewAdSpins Ad Spins (₹1–₹$previewMaxSpin)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = CoinGold,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
             Button(
                 onClick = {
                     onSave(
@@ -2277,7 +2450,14 @@ private fun AdminSettingsCard(
                             unityInterstitialPlacementId = unityInterstitialPlacementId,
                             unityRewardedPlacementId = unityRewardedPlacementId,
                             adRewardAmountText = adRewardAmount,
-                            dailyAdLimitText = dailyAdLimit
+                            dailyAdLimitText = dailyAdLimit,
+                            dailyStreakEnabled = dailyStreakEnabled,
+                            dailyStreakBaseRewardText = dailyStreakBaseReward,
+                            dailyStreakDay7RewardText = dailyStreakDay7Reward,
+                            spinEnabled = spinEnabled,
+                            dailyFreeSpinsText = dailyFreeSpins,
+                            dailyAdSpinsText = dailyAdSpins,
+                            spinMaxRewardText = spinMaxReward
                         )
                     )
                 },

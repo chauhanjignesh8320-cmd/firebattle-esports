@@ -81,11 +81,15 @@ import com.example.R
 import com.example.ads.UnityAdsController
 import com.example.data.model.AdRewardState
 import com.example.data.model.AppSettings
+import com.example.data.model.DailyBonusState
 import com.example.data.model.DepositRequest
 import com.example.data.model.MatchRegistration
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.model.WithdrawalRequest
+import com.example.ui.components.DailyCheckInStreakCard
+import com.example.ui.components.LuckySpinWheelDialog
+import com.example.ui.components.SpinWheelPromoCard
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.UpiQrPaymentCard
 import com.example.ui.components.formatTimestampShort
@@ -134,6 +138,7 @@ fun PlayerWalletSection(
     withdrawalsState: UiState<List<WithdrawalRequest>>,
     registrationsState: UiState<List<MatchRegistration>>,
     adRewardState: AdRewardState? = null,
+    dailyBonusState: DailyBonusState? = null,
     isBusy: Boolean,
     onBackToHome: () -> Unit,
     onSubmitDeposit: (String, String, () -> Unit) -> Unit,
@@ -141,6 +146,8 @@ fun PlayerWalletSection(
     onVerifyPhonePeOrder: ((String, (String, String) -> Unit) -> Unit)? = null,
     onSubmitWithdrawal: (String, String, () -> Unit) -> Unit,
     onClaimWatchedAdReward: () -> Unit = {},
+    onClaimDailyCheckIn: () -> Unit = {},
+    onClaimSpinReward: (Long, Boolean) -> Unit = { _, _ -> },
     onCopyFeedback: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -150,6 +157,7 @@ fun PlayerWalletSection(
     val registrations = (registrationsState as? UiState.Success)?.data.orEmpty()
 
     var activePanel by rememberSaveable { mutableStateOf(WalletActionPanel.NONE) }
+    var showSpinWheelDialog by rememberSaveable { mutableStateOf(false) }
 
     BackHandler {
         if (activePanel != WalletActionPanel.NONE) {
@@ -164,13 +172,23 @@ fun PlayerWalletSection(
         profile.winningBalance,
         profile.referralEarnings,
         deposits,
-        adRewardState?.totalAdEarnings
+        adRewardState?.totalAdEarnings,
+        dailyBonusState?.totalStreakEarnings,
+        dailyBonusState?.totalSpinEarnings
     ) {
         val winningBal = profile.winningBalance.coerceIn(0L, profile.wallet)
         val nonWinning = (profile.wallet - winningBal).coerceAtLeast(0L)
         val depositBonusEarned = deposits.filter { it.status == "Approved" }.sumOf { it.bonusAmount }
         val adBonusEarned = (adRewardState?.totalAdEarnings ?: 0L).coerceAtLeast(0L)
-        val bonusBal = (profile.referralEarnings + depositBonusEarned + adBonusEarned).coerceIn(0L, nonWinning)
+        val streakBonusEarned = (dailyBonusState?.totalStreakEarnings ?: 0L).coerceAtLeast(0L)
+        val spinBonusEarned = (dailyBonusState?.totalSpinEarnings ?: 0L).coerceAtLeast(0L)
+        val bonusBal = (
+            profile.referralEarnings +
+                depositBonusEarned +
+                adBonusEarned +
+                streakBonusEarned +
+                spinBonusEarned
+            ).coerceIn(0L, nonWinning)
         val depositedBal = (nonWinning - bonusBal).coerceAtLeast(0L)
         Triple(depositedBal, winningBal, bonusBal)
     }
@@ -430,6 +448,20 @@ fun PlayerWalletSection(
                                     onClaimReward = onClaimWatchedAdReward,
                                     onFeedback = onCopyFeedback
                                 )
+                                DailyCheckInStreakCard(
+                                    settings = settings,
+                                    dailyBonusState = dailyBonusState,
+                                    isBusy = isBusy,
+                                    darkTheme = false,
+                                    onClaimCheckIn = onClaimDailyCheckIn
+                                )
+                                SpinWheelPromoCard(
+                                    settings = settings,
+                                    dailyBonusState = dailyBonusState,
+                                    isBusy = isBusy,
+                                    darkTheme = false,
+                                    onOpenWheel = { showSpinWheelDialog = true }
+                                )
                                 WalletOverviewPromptCard(
                                     profile = profile,
                                     settings = settings,
@@ -468,6 +500,17 @@ fun PlayerWalletSection(
                 }
             }
         }
+    }
+
+    if (showSpinWheelDialog) {
+        LuckySpinWheelDialog(
+            settings = settings,
+            dailyBonusState = dailyBonusState,
+            isBusy = isBusy,
+            onClaimSpinReward = onClaimSpinReward,
+            onFeedback = onCopyFeedback,
+            onDismiss = { showSpinWheelDialog = false }
+        )
     }
 }
 

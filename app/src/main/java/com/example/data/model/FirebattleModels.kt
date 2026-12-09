@@ -150,6 +150,13 @@ data class AppSettings(
     val unityRewardedPlacementId: String = "Rewarded_Android",
     val adRewardAmount: Long = 1L,
     val dailyAdLimit: Long = 5L,
+    val dailyStreakEnabled: Boolean = true,
+    val dailyStreakBaseReward: Long = 1L,
+    val dailyStreakDay7Reward: Long = 10L,
+    val spinEnabled: Boolean = true,
+    val dailyFreeSpins: Long = 1L,
+    val dailyAdSpins: Long = 2L,
+    val spinMaxReward: Long = 10L,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     val hasActiveDepositOffer: Boolean
@@ -157,6 +164,36 @@ data class AppSettings(
 
     val hasWatchAndEarnEnabled: Boolean
         get() = adsEnabled && unityGameId.isNotBlank() && adRewardAmount > 0L && dailyAdLimit > 0L
+
+    val hasDailyStreakEnabled: Boolean
+        get() = dailyStreakEnabled && dailyStreakBaseReward in 1L..5L && dailyStreakDay7Reward in 1L..50L
+
+    val hasSpinEnabled: Boolean
+        get() = spinEnabled && spinMaxReward in 1L..50L &&
+            (dailyFreeSpins > 0L || (adsEnabled && unityGameId.isNotBlank() && dailyAdSpins > 0L))
+
+    fun streakRewardForDay(day: Long): Long {
+        val d = day.coerceIn(1L, 7L)
+        return if (d == 7L) {
+            dailyStreakDay7Reward.coerceIn(1L, 50L)
+        } else {
+            d * dailyStreakBaseReward.coerceIn(1L, 5L)
+        }
+    }
+
+    fun spinWheelPrizes(): List<Long> {
+        val maxR = spinMaxReward.coerceIn(1L, 50L)
+        return listOf(
+            1L,
+            minOf(2L, maxR),
+            1L,
+            minOf(3L, maxR),
+            minOf(5L, maxR),
+            minOf(2L, maxR),
+            maxOf(1L, (maxR * 7L) / 10L),
+            maxR
+        )
+    }
 
     fun calculateDepositBonus(amount: Long): Long {
         if (amount <= 0L || depositBonusPercent <= 0L) return 0L
@@ -209,6 +246,68 @@ data class AdRewardState(
 
     fun millisUntilReset(nowMillis: Long = System.currentTimeMillis()): Long {
         val startMs = dayStartAt?.toDate()?.time ?: return 0L
+        return (startMs + 86_402_000L - nowMillis).coerceAtLeast(0L)
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class DailyBonusState(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val streakCount: Long = 0L,
+    val lastCheckInAt: Timestamp? = null,
+    val totalCheckIns: Long = 0L,
+    val totalStreakEarnings: Long = 0L,
+    val spinDayStartAt: Timestamp? = null,
+    val freeSpinsToday: Long = 0L,
+    val adSpinsToday: Long = 0L,
+    val totalSpins: Long = 0L,
+    val totalSpinEarnings: Long = 0L,
+    val lastClaimType: String = "",
+    val lastClaimAmount: Long = 0L,
+    val lastClaimAt: Timestamp? = null,
+    val totalClaimCount: Long = 0L
+) {
+    fun canCheckInNow(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        val lastMs = lastCheckInAt?.toDate()?.time ?: return true
+        return (nowMillis - lastMs) >= 20L * 3600L * 1000L + 5_000L
+    }
+
+    fun millisUntilNextCheckIn(nowMillis: Long = System.currentTimeMillis()): Long {
+        val lastMs = lastCheckInAt?.toDate()?.time ?: return 0L
+        return (lastMs + 20L * 3600L * 1000L + 5_000L - nowMillis).coerceAtLeast(0L)
+    }
+
+    fun nextStreakDay(nowMillis: Long = System.currentTimeMillis()): Long {
+        val lastMs = lastCheckInAt?.toDate()?.time ?: return 1L
+        val keepStreak = streakCount in 1L..6L && (nowMillis - lastMs) < 48L * 3600L * 1000L
+        return if (keepStreak) streakCount + 1L else 1L
+    }
+
+    fun displayedCompletedDays(nowMillis: Long = System.currentTimeMillis()): Long {
+        val lastMs = lastCheckInAt?.toDate()?.time ?: return 0L
+        if ((nowMillis - lastMs) >= 48L * 3600L * 1000L) return 0L
+        return streakCount.coerceIn(0L, 7L)
+    }
+
+    fun isNewSpinWindow(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        val startMs = spinDayStartAt?.toDate()?.time ?: return true
+        return (nowMillis - startMs) >= 86_402_000L
+    }
+
+    fun effectiveFreeSpinsToday(nowMillis: Long = System.currentTimeMillis()): Long {
+        if (isNewSpinWindow(nowMillis)) return 0L
+        return freeSpinsToday.coerceAtLeast(0L)
+    }
+
+    fun effectiveAdSpinsToday(nowMillis: Long = System.currentTimeMillis()): Long {
+        if (isNewSpinWindow(nowMillis)) return 0L
+        return adSpinsToday.coerceAtLeast(0L)
+    }
+
+    fun millisUntilSpinReset(nowMillis: Long = System.currentTimeMillis()): Long {
+        val startMs = spinDayStartAt?.toDate()?.time ?: return 0L
         return (startMs + 86_402_000L - nowMillis).coerceAtLeast(0L)
     }
 }

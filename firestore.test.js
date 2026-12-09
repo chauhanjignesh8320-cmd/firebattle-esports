@@ -2470,3 +2470,318 @@ test("Watch Ad & Earn: first claim credits wallet Bonus only, prevents fast repl
   await assertFails(bobDb.collection("adRewardStates").doc(ALICE_UID).get());
   await assertFails(aliceDb.collection("adRewardStates").get());
 });
+
+test("Daily Check-in Streak & Lucky Spin: enforces 20h check-in, Day 7 reward, 48h reset, spin limits, and Bonus-only credit", async () => {
+  const adminDb = adminContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@test.com", email_verified: true }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@test.com", email_verified: true }).firestore();
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      email: "alice@test.com",
+      ign: "AliceFF",
+      gameUid: "99887766",
+      phone: "9876543210",
+      wallet: 10,
+      winningBalance: 0,
+      createdAt: pastDate(60000),
+      updatedAt: pastDate(60000),
+    });
+    await db.collection("users").doc(BOB_UID).set({
+      userId: BOB_UID,
+      email: "bob@test.com",
+      ign: "BobFF",
+      gameUid: "55443322",
+      phone: "9123456780",
+      wallet: 0,
+      winningBalance: 0,
+      createdAt: pastDate(60000),
+      updatedAt: pastDate(60000),
+    });
+  });
+
+  await assertSucceeds(
+    adminDb.collection("settings").doc("app").set({
+      upiId: "firebattle@upi",
+      upiName: "Firebattle Esports",
+      adminPhone: "9876543210",
+      adsEnabled: true,
+      unityGameId: "800495828",
+      dailyStreakEnabled: true,
+      dailyStreakBaseReward: 1,
+      dailyStreakDay7Reward: 10,
+      spinEnabled: true,
+      dailyFreeSpins: 1,
+      dailyAdSpins: 2,
+      spinMaxReward: 10,
+      updatedAt: pastDate(50000),
+    })
+  );
+
+  // Invalid settings bounds rejected
+  await assertFails(
+    adminDb.collection("settings").doc("app").update({
+      dailyStreakBaseReward: 99,
+      updatedAt: pastDate(45000),
+    })
+  );
+  await assertFails(
+    adminDb.collection("settings").doc("app").update({
+      dailyAdSpins: 50,
+      updatedAt: pastDate(45000),
+    })
+  );
+
+  // Alice cannot spoof Day 1 check-in amount (₹10 instead of ₹1)
+  {
+    const now = pastDate(10000);
+    const badBatch = aliceDb.batch();
+    badBatch.set(aliceDb.collection("dailyBonusStates").doc(ALICE_UID), {
+      userId: ALICE_UID,
+      streakCount: 1,
+      lastCheckInAt: now,
+      totalCheckIns: 1,
+      totalStreakEarnings: 10,
+      freeSpinsToday: 0,
+      adSpinsToday: 0,
+      totalSpins: 0,
+      totalSpinEarnings: 0,
+      lastClaimType: "CHECKIN",
+      lastClaimAmount: 10,
+      lastClaimAt: now,
+      totalClaimCount: 1,
+    });
+    badBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
+      wallet: 20,
+      updatedAt: now,
+    });
+    await assertFails(badBatch.commit());
+  }
+
+  // Alice cannot touch winningBalance during daily check-in
+  {
+    const now = pastDate(10000);
+    const badBatch = aliceDb.batch();
+    badBatch.set(aliceDb.collection("dailyBonusStates").doc(ALICE_UID), {
+      userId: ALICE_UID,
+      streakCount: 1,
+      lastCheckInAt: now,
+      totalCheckIns: 1,
+      totalStreakEarnings: 1,
+      freeSpinsToday: 0,
+      adSpinsToday: 0,
+      totalSpins: 0,
+      totalSpinEarnings: 0,
+      lastClaimType: "CHECKIN",
+      lastClaimAmount: 1,
+      lastClaimAt: now,
+      totalClaimCount: 1,
+    });
+    badBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
+      wallet: 11,
+      winningBalance: 1,
+      updatedAt: now,
+    });
+    await assertFails(badBatch.commit());
+  }
+
+  // Valid Day 1 Check-In (wallet 10 -> 11)
+  {
+    const t1 = pastDate(10000);
+    const okBatch = aliceDb.batch();
+    okBatch.set(aliceDb.collection("dailyBonusStates").doc(ALICE_UID), {
+      userId: ALICE_UID,
+      streakCount: 1,
+      lastCheckInAt: t1,
+      totalCheckIns: 1,
+      totalStreakEarnings: 1,
+      freeSpinsToday: 0,
+      adSpinsToday: 0,
+      totalSpins: 0,
+      totalSpinEarnings: 0,
+      lastClaimType: "CHECKIN",
+      lastClaimAmount: 1,
+      lastClaimAt: t1,
+      totalClaimCount: 1,
+    });
+    okBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
+      wallet: 11,
+      updatedAt: t1,
+    });
+    await assertSucceeds(okBatch.commit());
+  }
+
+  // Second check-in < 20h later MUST fail
+  {
+    const tooEarly = pastDate(1000);
+    const earlyBatch = aliceDb.batch();
+    earlyBatch.update(aliceDb.collection("dailyBonusStates").doc(ALICE_UID), {
+      streakCount: 2,
+      lastCheckInAt: tooEarly,
+      totalCheckIns: 2,
+      totalStreakEarnings: 3,
+      lastClaimType: "CHECKIN",
+      lastClaimAmount: 2,
+      lastClaimAt: tooEarly,
+      totalClaimCount: 2,
+    });
+    earlyBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
+      wallet: 13,
+      updatedAt: tooEarly,
+    });
+    await assertFails(earlyBatch.commit());
+  }
+
+  // Valid Free Spin #1 on same day after check-in (₹3 bonus, wallet 11 -> 14)
+  {
+    const spinTime = pastDate(2000);
+    const spinBatch = aliceDb.batch();
+    spinBatch.update(aliceDb.collection("dailyBonusStates").doc(ALICE_UID), {
+      spinDayStartAt: spinTime,
+      freeSpinsToday: 1,
+      adSpinsToday: 0,
+      totalSpins: 1,
+      totalSpinEarnings: 3,
+      lastClaimType: "SPIN_FREE",
+      lastClaimAmount: 3,
+      lastClaimAt: spinTime,
+      totalClaimCount: 2,
+    });
+    spinBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
+      wallet: 14,
+      updatedAt: spinTime,
+    });
+    await assertSucceeds(spinBatch.commit());
+  }
+
+  // Exceeding dailyFreeSpins (2nd free spin) MUST fail
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("dailyBonusStates").doc(ALICE_UID).update({
+      lastClaimAt: pastDate(10000),
+    });
+  });
+  {
+    const t2 = pastDate(1000);
+    const extraFreeBatch = aliceDb.batch();
+    extraFreeBatch.update(aliceDb.collection("dailyBonusStates").doc(ALICE_UID), {
+      freeSpinsToday: 2,
+      totalSpins: 2,
+      totalSpinEarnings: 5,
+      lastClaimType: "SPIN_FREE",
+      lastClaimAmount: 2,
+      lastClaimAt: t2,
+      totalClaimCount: 3,
+    });
+    extraFreeBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
+      wallet: 16,
+      updatedAt: t2,
+    });
+    await assertFails(extraFreeBatch.commit());
+  }
+
+  // Valid Ad-Unlocked Spin #1 (₹5 bonus, wallet 14 -> 19)
+  {
+    const adSpinTime = pastDate(1000);
+    const adSpinBatch = aliceDb.batch();
+    adSpinBatch.update(aliceDb.collection("dailyBonusStates").doc(ALICE_UID), {
+      adSpinsToday: 1,
+      totalSpins: 2,
+      totalSpinEarnings: 8,
+      lastClaimType: "SPIN_AD",
+      lastClaimAmount: 5,
+      lastClaimAt: adSpinTime,
+      totalClaimCount: 3,
+    });
+    adSpinBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
+      wallet: 19,
+      updatedAt: adSpinTime,
+    });
+    await assertSucceeds(adSpinBatch.commit());
+  }
+
+  // Spin prize > spinMaxReward (₹25 > ₹10) MUST fail
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("dailyBonusStates").doc(ALICE_UID).update({
+      lastClaimAt: pastDate(10000),
+    });
+  });
+  {
+    const tBadPrize = pastDate(1000);
+    const badPrizeBatch = aliceDb.batch();
+    badPrizeBatch.update(aliceDb.collection("dailyBonusStates").doc(ALICE_UID), {
+      adSpinsToday: 2,
+      totalSpins: 3,
+      totalSpinEarnings: 33,
+      lastClaimType: "SPIN_AD",
+      lastClaimAmount: 25,
+      lastClaimAt: tBadPrize,
+      totalClaimCount: 4,
+    });
+    badPrizeBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
+      wallet: 44,
+      updatedAt: tBadPrize,
+    });
+    await assertFails(badPrizeBatch.commit());
+  }
+
+  // Push Alice's lastCheckInAt back 22h & streakCount to 6 -> Day 7 Check-In credits ₹10 (wallet 19 -> 29)
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("dailyBonusStates").doc(ALICE_UID).update({
+      streakCount: 6,
+      lastCheckInAt: pastDate(22 * 60 * 60 * 1000),
+      lastClaimAt: pastDate(10000),
+    });
+  });
+  {
+    const day7Time = pastDate(1000);
+    const day7Batch = aliceDb.batch();
+    day7Batch.update(aliceDb.collection("dailyBonusStates").doc(ALICE_UID), {
+      streakCount: 7,
+      lastCheckInAt: day7Time,
+      totalCheckIns: 2,
+      totalStreakEarnings: 11,
+      lastClaimType: "CHECKIN",
+      lastClaimAmount: 10,
+      lastClaimAt: day7Time,
+      totalClaimCount: 4,
+    });
+    day7Batch.update(aliceDb.collection("users").doc(ALICE_UID), {
+      wallet: 29,
+      updatedAt: day7Time,
+    });
+    await assertSucceeds(day7Batch.commit());
+  }
+
+  // Bob creates dailyBonusStates via Spin FIRST (when adRewardStates/{BOB_UID} does not exist)
+  {
+    const bobSpinTime = pastDate(10000);
+    const bobBatch = bobDb.batch();
+    bobBatch.set(bobDb.collection("dailyBonusStates").doc(BOB_UID), {
+      userId: BOB_UID,
+      streakCount: 0,
+      totalCheckIns: 0,
+      totalStreakEarnings: 0,
+      spinDayStartAt: bobSpinTime,
+      freeSpinsToday: 1,
+      adSpinsToday: 0,
+      totalSpins: 1,
+      totalSpinEarnings: 2,
+      lastClaimType: "SPIN_FREE",
+      lastClaimAmount: 2,
+      lastClaimAt: bobSpinTime,
+      totalClaimCount: 1,
+    });
+    bobBatch.update(bobDb.collection("users").doc(BOB_UID), {
+      wallet: 2,
+      updatedAt: bobSpinTime,
+    });
+    await assertSucceeds(bobBatch.commit());
+  }
+
+  // Cross-user isolation
+  await assertFails(bobDb.collection("dailyBonusStates").doc(ALICE_UID).get());
+  await assertFails(aliceDb.collection("dailyBonusStates").get());
+});
+

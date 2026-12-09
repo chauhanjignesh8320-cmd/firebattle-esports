@@ -65,7 +65,14 @@ data class AdminSettingsDraft(
     val unityInterstitialPlacementId: String = "Interstitial_Android",
     val unityRewardedPlacementId: String = "Rewarded_Android",
     val adRewardAmountText: String = "1",
-    val dailyAdLimitText: String = "5"
+    val dailyAdLimitText: String = "5",
+    val dailyStreakEnabled: Boolean = true,
+    val dailyStreakBaseRewardText: String = "1",
+    val dailyStreakDay7RewardText: String = "10",
+    val spinEnabled: Boolean = true,
+    val dailyFreeSpinsText: String = "1",
+    val dailyAdSpinsText: String = "2",
+    val spinMaxRewardText: String = "10"
 )
 
 class AdminViewModel(
@@ -409,6 +416,11 @@ class AdminViewModel(
         val offerMinAmount = draft.depositOfferMinAmountText.trim().ifEmpty { "0" }.toLongOrNull()
         val adRewardAmount = draft.adRewardAmountText.trim().ifEmpty { "0" }.toLongOrNull()
         val dailyAdLimit = draft.dailyAdLimitText.trim().ifEmpty { "0" }.toLongOrNull()
+        val streakBaseReward = draft.dailyStreakBaseRewardText.trim().ifEmpty { "1" }.toLongOrNull()
+        val streakDay7Reward = draft.dailyStreakDay7RewardText.trim().ifEmpty { "10" }.toLongOrNull()
+        val freeSpins = draft.dailyFreeSpinsText.trim().ifEmpty { "0" }.toLongOrNull()
+        val adSpins = draft.dailyAdSpinsText.trim().ifEmpty { "0" }.toLongOrNull()
+        val spinMax = draft.spinMaxRewardText.trim().ifEmpty { "10" }.toLongOrNull()
         if (bonus == null) {
             _events.tryEmit("Enter a valid numeric referral bonus (₹0 - ₹1000).")
             return
@@ -437,6 +449,26 @@ class AdminViewModel(
             _events.tryEmit("Daily Watch & Earn ad limit must be between 0 and 20.")
             return
         }
+        if (streakBaseReward == null || streakBaseReward !in 1L..5L) {
+            _events.tryEmit("Daily streak Day 1 reward must be between ₹1 and ₹5.")
+            return
+        }
+        if (streakDay7Reward == null || streakDay7Reward !in 1L..50L) {
+            _events.tryEmit("Daily streak Day 7 mega bonus must be between ₹1 and ₹50.")
+            return
+        }
+        if (freeSpins == null || freeSpins !in 0L..5L) {
+            _events.tryEmit("Daily free spins must be between 0 and 5.")
+            return
+        }
+        if (adSpins == null || adSpins !in 0L..10L) {
+            _events.tryEmit("Daily ad spins must be between 0 and 10.")
+            return
+        }
+        if (spinMax == null || spinMax !in 1L..50L) {
+            _events.tryEmit("Spin wheel max reward must be between ₹1 and ₹50.")
+            return
+        }
         runAction("Settings saved to Firestore!") {
             repository.saveAppSettings(
                 upiId = draft.upiId,
@@ -459,7 +491,14 @@ class AdminViewModel(
                 unityInterstitialPlacementId = draft.unityInterstitialPlacementId,
                 unityRewardedPlacementId = draft.unityRewardedPlacementId,
                 adRewardAmount = adRewardAmount,
-                dailyAdLimit = dailyAdLimit
+                dailyAdLimit = dailyAdLimit,
+                dailyStreakEnabled = draft.dailyStreakEnabled,
+                dailyStreakBaseReward = streakBaseReward,
+                dailyStreakDay7Reward = streakDay7Reward,
+                spinEnabled = draft.spinEnabled,
+                dailyFreeSpins = freeSpins,
+                dailyAdSpins = adSpins,
+                spinMaxReward = spinMax
             )
         }
     }

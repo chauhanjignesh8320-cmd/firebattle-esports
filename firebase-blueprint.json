@@ -106,6 +106,34 @@
           "type": "integer",
           "description": "Maximum rewarded video ads a player can claim per 24h (0-20)."
         },
+        "dailyStreakEnabled": {
+          "type": "boolean",
+          "description": "Whether the 7-day daily check-in streak reward is enabled."
+        },
+        "dailyStreakBaseReward": {
+          "type": "integer",
+          "description": "Day 1 base bonus INR for check-in streak (1-5); Days 1-6 award day * base."
+        },
+        "dailyStreakDay7Reward": {
+          "type": "integer",
+          "description": "Day 7 mega streak bonus INR (1-50)."
+        },
+        "spinEnabled": {
+          "type": "boolean",
+          "description": "Whether the Lucky Spin & Win wheel is enabled."
+        },
+        "dailyFreeSpins": {
+          "type": "integer",
+          "description": "Free daily wheel spins granted to each player per 24h (0-5)."
+        },
+        "dailyAdSpins": {
+          "type": "integer",
+          "description": "Extra daily wheel spins unlocked by watching a rewarded ad per 24h (0-10)."
+        },
+        "spinMaxReward": {
+          "type": "integer",
+          "description": "Maximum INR bonus wedge on the Lucky Spin wheel (1-50)."
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time",
@@ -151,6 +179,32 @@
         }
       },
       "required": ["userId", "dayStartAt", "adsWatchedToday", "totalAdsWatched", "totalAdEarnings", "lastRewardAmount", "lastAdRewardAt"]
+    },
+    "DailyBonusState": {
+      "title": "DailyBonusState",
+      "description": "Per-user 7-day check-in streak and daily Lucky Spin wheel state.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the player." },
+        "streakCount": { "type": "integer", "description": "Current check-in streak day (0-7)." },
+        "lastCheckInAt": { "type": "string", "format": "date-time", "description": "Server timestamp of the latest daily check-in." },
+        "totalCheckIns": { "type": "integer", "description": "Lifetime daily check-ins completed." },
+        "totalStreakEarnings": { "type": "integer", "description": "Lifetime INR bonus earned from daily check-in streaks." },
+        "spinDayStartAt": { "type": "string", "format": "date-time", "description": "Server timestamp when the current 24h spin window started." },
+        "freeSpinsToday": { "type": "integer", "description": "Free spins used in the current 24h window." },
+        "adSpinsToday": { "type": "integer", "description": "Ad-unlocked extra spins used in the current 24h window." },
+        "totalSpins": { "type": "integer", "description": "Lifetime spins completed." },
+        "totalSpinEarnings": { "type": "integer", "description": "Lifetime INR bonus earned from Lucky Spin." },
+        "lastClaimType": { "type": "string", "enum": ["CHECKIN", "SPIN_FREE", "SPIN_AD"], "description": "Type of the most recent daily bonus claim." },
+        "lastClaimAmount": { "type": "integer", "description": "INR bonus amount credited on the most recent claim." },
+        "lastClaimAt": { "type": "string", "format": "date-time", "description": "Server timestamp of the most recent daily bonus claim." },
+        "totalClaimCount": { "type": "integer", "description": "Total number of check-in and spin claims." }
+      },
+      "required": [
+        "userId", "streakCount", "totalCheckIns", "totalStreakEarnings",
+        "freeSpinsToday", "adSpinsToday", "totalSpins", "totalSpinEarnings",
+        "lastClaimType", "lastClaimAmount", "lastClaimAt", "totalClaimCount"
+      ]
     },
     "UserProfile": {
       "title": "UserProfile",
@@ -674,6 +728,10 @@
     "/ludoRooms/{roomId}": {
       "schema": { "$ref": "#/entities/LudoRoom" },
       "description": "1vs1 multiplayer Ludo rooms and live game state."
+    },
+    "/dailyBonusStates/{userId}": {
+      "schema": { "$ref": "#/entities/DailyBonusState" },
+      "description": "Per-user daily check-in streak and Lucky Spin state."
     }
   }
 }

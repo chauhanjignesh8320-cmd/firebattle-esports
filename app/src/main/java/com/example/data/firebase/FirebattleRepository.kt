@@ -5,6 +5,7 @@ import com.example.R
 import com.example.data.model.AdRewardState
 import com.example.data.model.AppInstall
 import com.example.data.model.AppSettings
+import com.example.data.model.DailyBonusState
 import com.example.data.model.DEFAULT_APP_DOWNLOAD_URL
 import com.example.data.model.LEGACY_APK_DOWNLOAD_URL
 import com.example.data.model.LEGACY_GITHUB_PAGES_URL
@@ -134,13 +135,55 @@ class FirebattleRepository(
                     } else {
                         parsed.dailyAdLimit.coerceIn(0L, 20L)
                     }
+                    val resolvedStreakEnabled = if (snapshot.exists() && !snapshot.contains("dailyStreakEnabled")) {
+                        true
+                    } else {
+                        parsed.dailyStreakEnabled
+                    }
+                    val resolvedStreakBase = if (snapshot.exists() && !snapshot.contains("dailyStreakBaseReward")) {
+                        1L
+                    } else {
+                        parsed.dailyStreakBaseReward.coerceIn(1L, 5L)
+                    }
+                    val resolvedStreakDay7 = if (snapshot.exists() && !snapshot.contains("dailyStreakDay7Reward")) {
+                        10L
+                    } else {
+                        parsed.dailyStreakDay7Reward.coerceIn(1L, 50L)
+                    }
+                    val resolvedSpinEnabled = if (snapshot.exists() && !snapshot.contains("spinEnabled")) {
+                        true
+                    } else {
+                        parsed.spinEnabled
+                    }
+                    val resolvedFreeSpins = if (snapshot.exists() && !snapshot.contains("dailyFreeSpins")) {
+                        1L
+                    } else {
+                        parsed.dailyFreeSpins.coerceIn(0L, 5L)
+                    }
+                    val resolvedAdSpins = if (snapshot.exists() && !snapshot.contains("dailyAdSpins")) {
+                        2L
+                    } else {
+                        parsed.dailyAdSpins.coerceIn(0L, 10L)
+                    }
+                    val resolvedSpinMax = if (snapshot.exists() && !snapshot.contains("spinMaxReward")) {
+                        10L
+                    } else {
+                        parsed.spinMaxReward.coerceIn(1L, 50L)
+                    }
                     parsed.copy(
                         appDownloadUrl = resolvedUrl,
                         withdrawalFeePercent = resolvedFee,
                         minWithdrawal = resolvedMinWd,
                         unityRewardedPlacementId = resolvedRewardedId,
                         adRewardAmount = resolvedAdReward,
-                        dailyAdLimit = resolvedDailyLimit
+                        dailyAdLimit = resolvedDailyLimit,
+                        dailyStreakEnabled = resolvedStreakEnabled,
+                        dailyStreakBaseReward = resolvedStreakBase,
+                        dailyStreakDay7Reward = resolvedStreakDay7,
+                        spinEnabled = resolvedSpinEnabled,
+                        dailyFreeSpins = resolvedFreeSpins,
+                        dailyAdSpins = resolvedAdSpins,
+                        spinMaxReward = resolvedSpinMax
                     )
                 }
                 .catch { error -> handleStreamError(error, OperationType.GET, path, uid) }
@@ -155,6 +198,19 @@ class FirebattleRepository(
                 .map { snapshot ->
                     if (!snapshot.exists()) null
                     else snapshot.toObject(AdRewardState::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error -> handleStreamError(error, OperationType.GET, path, uid) }
+        )
+    }
+
+    fun observeDailyBonusState(uid: String): Flow<DailyBonusState?> = flow {
+        val path = "dailyBonusStates/$uid"
+        emitAll(
+            db.collection("dailyBonusStates").document(uid)
+                .snapshots()
+                .map { snapshot ->
+                    if (!snapshot.exists()) null
+                    else snapshot.toObject(DailyBonusState::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 }
                 .catch { error -> handleStreamError(error, OperationType.GET, path, uid) }
         )
@@ -835,6 +891,13 @@ class FirebattleRepository(
                         "unityRewardedPlacementId" to "Rewarded_Android",
                         "adRewardAmount" to 1L,
                         "dailyAdLimit" to 5L,
+                        "dailyStreakEnabled" to true,
+                        "dailyStreakBaseReward" to 1L,
+                        "dailyStreakDay7Reward" to 10L,
+                        "spinEnabled" to true,
+                        "dailyFreeSpins" to 1L,
+                        "dailyAdSpins" to 2L,
+                        "spinMaxReward" to 10L,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
@@ -1363,6 +1426,246 @@ class FirebattleRepository(
         }
     }
 
+    suspend fun claimDailyCheckInAtomic(): Result<Pair<Long, Long>> {
+        val uid = try {
+            requireUserId()
+        } catch (e: Exception) {
+            return Result.failure(e)
+        }
+        val path = "dailyBonusStates/$uid"
+        return try {
+            val settingsRef = db.collection("settings").document("app")
+            val userRef = db.collection("users").document(uid)
+            val bonusRef = db.collection("dailyBonusStates").document(uid)
+
+            val outcome = db.runTransaction { tx ->
+                val settingsSnap = tx.get(settingsRef)
+                val userSnap = tx.get(userRef)
+                val bonusSnap = tx.get(bonusRef)
+
+                if (!userSnap.exists()) throw IllegalStateException("Player profile not found.")
+                val streakOn = if (settingsSnap.exists() && settingsSnap.contains("dailyStreakEnabled")) {
+                    settingsSnap.getBoolean("dailyStreakEnabled") ?: true
+                } else true
+                if (!streakOn) throw IllegalStateException("Daily Check-in Streak is currently paused by Admin.")
+
+                val baseReward = if (settingsSnap.exists() && settingsSnap.contains("dailyStreakBaseReward")) {
+                    (settingsSnap.getLong("dailyStreakBaseReward") ?: 1L).coerceIn(1L, 5L)
+                } else 1L
+                val day7Reward = if (settingsSnap.exists() && settingsSnap.contains("dailyStreakDay7Reward")) {
+                    (settingsSnap.getLong("dailyStreakDay7Reward") ?: 10L).coerceIn(1L, 50L)
+                } else 10L
+
+                val currentWallet = userSnap.getLong("wallet") ?: 0L
+
+                if (!bonusSnap.exists()) {
+                    val reward = baseReward
+                    val updatedWallet = (currentWallet + reward).coerceAtMost(10_000_000L)
+                    tx.set(
+                        bonusRef,
+                        mapOf(
+                            "userId" to uid,
+                            "streakCount" to 1L,
+                            "lastCheckInAt" to FieldValue.serverTimestamp(),
+                            "totalCheckIns" to 1L,
+                            "totalStreakEarnings" to reward,
+                            "freeSpinsToday" to 0L,
+                            "adSpinsToday" to 0L,
+                            "totalSpins" to 0L,
+                            "totalSpinEarnings" to 0L,
+                            "lastClaimType" to "CHECKIN",
+                            "lastClaimAmount" to reward,
+                            "lastClaimAt" to FieldValue.serverTimestamp(),
+                            "totalClaimCount" to 1L
+                        )
+                    )
+                    tx.update(
+                        userRef,
+                        mapOf(
+                            "wallet" to updatedWallet,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    Pair(1L, reward)
+                } else {
+                    val nowMs = System.currentTimeMillis()
+                    val lastClaimMs = bonusSnap.getTimestamp("lastClaimAt")?.toDate()?.time ?: 0L
+                    if (nowMs - lastClaimMs < 4_500L) {
+                        throw IllegalStateException("Please wait a few seconds before claiming again.")
+                    }
+                    val lastCheckIn = bonusSnap.getTimestamp("lastCheckInAt")
+                    val lastCheckInMs = lastCheckIn?.toDate()?.time ?: 0L
+                    if (lastCheckIn != null && (nowMs - lastCheckInMs) < (20L * 3600L * 1000L + 5_000L)) {
+                        throw IllegalStateException("Today's check-in bonus is already claimed! Come back tomorrow.")
+                    }
+                    val prevStreak = bonusSnap.getLong("streakCount") ?: 0L
+                    val keepStreak = lastCheckIn != null &&
+                        prevStreak in 1L..6L &&
+                        (nowMs - lastCheckInMs) < (48L * 3600L * 1000L - 10_000L)
+                    val nextStreak = if (keepStreak) prevStreak + 1L else 1L
+                    val reward = if (nextStreak == 7L) day7Reward else nextStreak * baseReward
+
+                    val prevTotalCheckIns = bonusSnap.getLong("totalCheckIns") ?: 0L
+                    val prevTotalStreakEarnings = bonusSnap.getLong("totalStreakEarnings") ?: 0L
+                    val prevTotalClaims = bonusSnap.getLong("totalClaimCount") ?: 0L
+                    val updatedWallet = (currentWallet + reward).coerceAtMost(10_000_000L)
+
+                    tx.update(
+                        bonusRef,
+                        mapOf(
+                            "streakCount" to nextStreak,
+                            "lastCheckInAt" to FieldValue.serverTimestamp(),
+                            "totalCheckIns" to (prevTotalCheckIns + 1L),
+                            "totalStreakEarnings" to (prevTotalStreakEarnings + reward),
+                            "lastClaimType" to "CHECKIN",
+                            "lastClaimAmount" to reward,
+                            "lastClaimAt" to FieldValue.serverTimestamp(),
+                            "totalClaimCount" to (prevTotalClaims + 1L)
+                        )
+                    )
+                    tx.update(
+                        userRef,
+                        mapOf(
+                            "wallet" to updatedWallet,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    Pair(nextStreak, reward)
+                }
+            }.await()
+            Result.success(outcome)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun claimSpinRewardAtomic(prizeAmount: Long, isAdSpin: Boolean): Result<Long> {
+        val uid = try {
+            requireUserId()
+        } catch (e: Exception) {
+            return Result.failure(e)
+        }
+        val path = "dailyBonusStates/$uid"
+        return try {
+            require(prizeAmount in 1L..50L) { "Invalid spin reward amount." }
+            val settingsRef = db.collection("settings").document("app")
+            val userRef = db.collection("users").document(uid)
+            val bonusRef = db.collection("dailyBonusStates").document(uid)
+
+            val credited = db.runTransaction { tx ->
+                val settingsSnap = tx.get(settingsRef)
+                val userSnap = tx.get(userRef)
+                val bonusSnap = tx.get(bonusRef)
+
+                if (!userSnap.exists()) throw IllegalStateException("Player profile not found.")
+                val spinOn = if (settingsSnap.exists() && settingsSnap.contains("spinEnabled")) {
+                    settingsSnap.getBoolean("spinEnabled") ?: true
+                } else true
+                if (!spinOn) throw IllegalStateException("Lucky Spin Wheel is currently paused by Admin.")
+
+                val adsOn = if (settingsSnap.exists()) (settingsSnap.getBoolean("adsEnabled") ?: false) else true
+                if (isAdSpin && !adsOn) throw IllegalStateException("Ad Spins are unavailable right now.")
+
+                val freeLimit = if (settingsSnap.exists() && settingsSnap.contains("dailyFreeSpins")) {
+                    (settingsSnap.getLong("dailyFreeSpins") ?: 1L).coerceIn(0L, 5L)
+                } else 1L
+                val adLimit = if (settingsSnap.exists() && settingsSnap.contains("dailyAdSpins")) {
+                    (settingsSnap.getLong("dailyAdSpins") ?: 2L).coerceIn(0L, 10L)
+                } else 2L
+                val spinMax = if (settingsSnap.exists() && settingsSnap.contains("spinMaxReward")) {
+                    (settingsSnap.getLong("spinMaxReward") ?: 10L).coerceIn(1L, 50L)
+                } else 10L
+
+                val finalPrize = prizeAmount.coerceIn(1L, spinMax)
+                val claimType = if (isAdSpin) "SPIN_AD" else "SPIN_FREE"
+                val currentWallet = userSnap.getLong("wallet") ?: 0L
+                val updatedWallet = (currentWallet + finalPrize).coerceAtMost(10_000_000L)
+
+                if (!bonusSnap.exists()) {
+                    if (!isAdSpin && freeLimit < 1L) throw IllegalStateException("No free spins enabled today.")
+                    if (isAdSpin && adLimit < 1L) throw IllegalStateException("No ad spins enabled today.")
+
+                    tx.set(
+                        bonusRef,
+                        mapOf(
+                            "userId" to uid,
+                            "streakCount" to 0L,
+                            "totalCheckIns" to 0L,
+                            "totalStreakEarnings" to 0L,
+                            "spinDayStartAt" to FieldValue.serverTimestamp(),
+                            "freeSpinsToday" to if (isAdSpin) 0L else 1L,
+                            "adSpinsToday" to if (isAdSpin) 1L else 0L,
+                            "totalSpins" to 1L,
+                            "totalSpinEarnings" to finalPrize,
+                            "lastClaimType" to claimType,
+                            "lastClaimAmount" to finalPrize,
+                            "lastClaimAt" to FieldValue.serverTimestamp(),
+                            "totalClaimCount" to 1L
+                        )
+                    )
+                } else {
+                    val nowMs = System.currentTimeMillis()
+                    val lastClaimMs = bonusSnap.getTimestamp("lastClaimAt")?.toDate()?.time ?: 0L
+                    if (nowMs - lastClaimMs < 4_500L) {
+                        throw IllegalStateException("Please wait a few seconds before spinning again.")
+                    }
+                    val existingSpinStart = bonusSnap.getTimestamp("spinDayStartAt")
+                    val spinStartMs = existingSpinStart?.toDate()?.time ?: 0L
+                    val isNewWindow = existingSpinStart == null || (nowMs - spinStartMs) >= 86_402_000L
+
+                    val prevFree = if (isNewWindow) 0L else (bonusSnap.getLong("freeSpinsToday") ?: 0L)
+                    val prevAd = if (isNewWindow) 0L else (bonusSnap.getLong("adSpinsToday") ?: 0L)
+                    val nextFree = if (isAdSpin) prevFree else prevFree + 1L
+                    val nextAd = if (isAdSpin) prevAd + 1L else prevAd
+
+                    if (!isAdSpin && nextFree > freeLimit) {
+                        throw IllegalStateException("Daily free spin used! Watch an ad for an extra spin.")
+                    }
+                    if (isAdSpin && nextAd > adLimit) {
+                        throw IllegalStateException("All daily extra spins used! Come back after 24 hours.")
+                    }
+
+                    val prevTotalSpins = bonusSnap.getLong("totalSpins") ?: 0L
+                    val prevTotalSpinEarnings = bonusSnap.getLong("totalSpinEarnings") ?: 0L
+                    val prevTotalClaims = bonusSnap.getLong("totalClaimCount") ?: 0L
+
+                    val updates = mutableMapOf<String, Any>(
+                        "freeSpinsToday" to nextFree,
+                        "adSpinsToday" to nextAd,
+                        "totalSpins" to (prevTotalSpins + 1L),
+                        "totalSpinEarnings" to (prevTotalSpinEarnings + finalPrize),
+                        "lastClaimType" to claimType,
+                        "lastClaimAmount" to finalPrize,
+                        "lastClaimAt" to FieldValue.serverTimestamp(),
+                        "totalClaimCount" to (prevTotalClaims + 1L)
+                    )
+                    if (isNewWindow) {
+                        updates["spinDayStartAt"] = FieldValue.serverTimestamp()
+                    }
+                    tx.update(bonusRef, updates)
+                }
+
+                tx.update(
+                    userRef,
+                    mapOf(
+                        "wallet" to updatedWallet,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                finalPrize
+            }.await()
+            Result.success(credited)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun saveAppSettings(
         upiId: String,
         upiName: String,
@@ -1384,7 +1687,14 @@ class FirebattleRepository(
         unityInterstitialPlacementId: String = "Interstitial_Android",
         unityRewardedPlacementId: String = "Rewarded_Android",
         adRewardAmount: Long = 1L,
-        dailyAdLimit: Long = 5L
+        dailyAdLimit: Long = 5L,
+        dailyStreakEnabled: Boolean = true,
+        dailyStreakBaseReward: Long = 1L,
+        dailyStreakDay7Reward: Long = 10L,
+        spinEnabled: Boolean = true,
+        dailyFreeSpins: Long = 1L,
+        dailyAdSpins: Long = 2L,
+        spinMaxReward: Long = 10L
     ): Result<Unit> {
         val cleanUpiId = upiId.trim()
         val cleanUpiName = upiName.trim()
@@ -1439,6 +1749,11 @@ class FirebattleRepository(
             }
             require(adRewardAmount in 0L..10L) { "Ad reward per view must be between ₹0 and ₹10." }
             require(dailyAdLimit in 0L..20L) { "Daily ad limit must be between 0 and 20." }
+            require(dailyStreakBaseReward in 1L..5L) { "Daily streak Day 1 reward must be ₹1 to ₹5." }
+            require(dailyStreakDay7Reward in 1L..50L) { "Daily streak Day 7 mega bonus must be ₹1 to ₹50." }
+            require(dailyFreeSpins in 0L..5L) { "Daily free spins must be between 0 and 5." }
+            require(dailyAdSpins in 0L..10L) { "Daily ad spins must be between 0 and 10." }
+            require(spinMaxReward in 1L..50L) { "Spin wheel max reward must be ₹1 to ₹50." }
 
             db.collection("settings").document("app").set(
                 mapOf(
@@ -1463,6 +1778,13 @@ class FirebattleRepository(
                     "unityRewardedPlacementId" to cleanRewardedId,
                     "adRewardAmount" to adRewardAmount,
                     "dailyAdLimit" to dailyAdLimit,
+                    "dailyStreakEnabled" to dailyStreakEnabled,
+                    "dailyStreakBaseReward" to dailyStreakBaseReward,
+                    "dailyStreakDay7Reward" to dailyStreakDay7Reward,
+                    "spinEnabled" to spinEnabled,
+                    "dailyFreeSpins" to dailyFreeSpins,
+                    "dailyAdSpins" to dailyAdSpins,
+                    "spinMaxReward" to spinMaxReward,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()

@@ -54,7 +54,14 @@ service cloud.firestore {
              (!('unityInterstitialPlacementId' in data) || (data.unityInterstitialPlacementId is string && data.unityInterstitialPlacementId.size() <= 60)) &&
              (!('unityRewardedPlacementId' in data) || (data.unityRewardedPlacementId is string && data.unityRewardedPlacementId.size() <= 60)) &&
              (!('adRewardAmount' in data) || (data.adRewardAmount is int && data.adRewardAmount >= 0 && data.adRewardAmount <= 10)) &&
-             (!('dailyAdLimit' in data) || (data.dailyAdLimit is int && data.dailyAdLimit >= 0 && data.dailyAdLimit <= 20));
+             (!('dailyAdLimit' in data) || (data.dailyAdLimit is int && data.dailyAdLimit >= 0 && data.dailyAdLimit <= 20)) &&
+             (!('dailyStreakEnabled' in data) || data.dailyStreakEnabled is bool) &&
+             (!('dailyStreakBaseReward' in data) || (data.dailyStreakBaseReward is int && data.dailyStreakBaseReward >= 1 && data.dailyStreakBaseReward <= 5)) &&
+             (!('dailyStreakDay7Reward' in data) || (data.dailyStreakDay7Reward is int && data.dailyStreakDay7Reward >= 1 && data.dailyStreakDay7Reward <= 50)) &&
+             (!('spinEnabled' in data) || data.spinEnabled is bool) &&
+             (!('dailyFreeSpins' in data) || (data.dailyFreeSpins is int && data.dailyFreeSpins >= 0 && data.dailyFreeSpins <= 5)) &&
+             (!('dailyAdSpins' in data) || (data.dailyAdSpins is int && data.dailyAdSpins >= 0 && data.dailyAdSpins <= 10)) &&
+             (!('spinMaxReward' in data) || (data.spinMaxReward is int && data.spinMaxReward >= 1 && data.spinMaxReward <= 50));
     }
 
     function isValidUserProfile(data) {
@@ -190,8 +197,12 @@ service cloud.firestore {
     }
 
     function isValidAdRewardWalletIncrement(userId) {
-      let hasPrior = exists(/databases/$(database)/documents/adRewardStates/$(userId));
-      let adAfter = getAfter(/databases/$(database)/documents/adRewardStates/$(userId)).data;
+      let adPath = /databases/$(database)/documents/adRewardStates/$(userId);
+      return existsAfter(adPath) &&
+             isValidAdRewardWalletPayload(userId, exists(adPath), getAfter(adPath).data);
+    }
+
+    function isValidAdRewardWalletPayload(userId, hasPrior, adAfter) {
       return adAfter.userId == userId &&
              adAfter.lastRewardAmount >= 1 &&
              adAfter.lastRewardAmount <= 10 &&
@@ -200,6 +211,161 @@ service cloud.firestore {
                : (adAfter.lastAdRewardAt > get(/databases/$(database)/documents/adRewardStates/$(userId)).data.lastAdRewardAt &&
                   adAfter.totalAdsWatched == get(/databases/$(database)/documents/adRewardStates/$(userId)).data.totalAdsWatched + 1)) &&
              incoming().wallet == existing().wallet + adAfter.lastRewardAmount;
+    }
+
+    function isValidDailyBonusState(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.streakCount is int && data.streakCount >= 0 && data.streakCount <= 7 &&
+             (!('lastCheckInAt' in data) || data.lastCheckInAt is timestamp) &&
+             data.totalCheckIns is int && data.totalCheckIns >= 0 && data.totalCheckIns <= 100000 &&
+             data.totalStreakEarnings is int && data.totalStreakEarnings >= 0 && data.totalStreakEarnings <= 10000000 &&
+             (!('spinDayStartAt' in data) || data.spinDayStartAt is timestamp) &&
+             data.freeSpinsToday is int && data.freeSpinsToday >= 0 && data.freeSpinsToday <= 5 &&
+             data.adSpinsToday is int && data.adSpinsToday >= 0 && data.adSpinsToday <= 10 &&
+             data.totalSpins is int && data.totalSpins >= 0 && data.totalSpins <= 1000000 &&
+             data.totalSpinEarnings is int && data.totalSpinEarnings >= 0 && data.totalSpinEarnings <= 10000000 &&
+             (data.lastClaimType == 'CHECKIN' || data.lastClaimType == 'SPIN_FREE' || data.lastClaimType == 'SPIN_AD') &&
+             data.lastClaimAmount is int && data.lastClaimAmount >= 1 && data.lastClaimAmount <= 50 &&
+             data.lastClaimAt is timestamp &&
+             data.totalClaimCount is int && data.totalClaimCount >= 1 && data.totalClaimCount <= 2000000;
+    }
+
+    function isValidDailyBonusWalletIncrement(userId) {
+      let bonusPath = /databases/$(database)/documents/dailyBonusStates/$(userId);
+      return existsAfter(bonusPath) &&
+             isValidDailyBonusWalletPayload(userId, exists(bonusPath), getAfter(bonusPath).data);
+    }
+
+    function isValidDailyBonusWalletPayload(userId, hasPrior, bonusAfter) {
+      return bonusAfter.userId == userId &&
+             bonusAfter.lastClaimAmount >= 1 &&
+             bonusAfter.lastClaimAmount <= 50 &&
+             (!hasPrior
+               ? (bonusAfter.totalClaimCount == 1)
+               : (bonusAfter.lastClaimAt > get(/databases/$(database)/documents/dailyBonusStates/$(userId)).data.lastClaimAt &&
+                  bonusAfter.totalClaimCount == get(/databases/$(database)/documents/dailyBonusStates/$(userId)).data.totalClaimCount + 1)) &&
+             incoming().wallet == existing().wallet + bonusAfter.lastClaimAmount;
+    }
+
+    function isValidCheckInCreate(d, settings) {
+      let baseReward = settings.get('dailyStreakBaseReward', 1);
+      return settings.get('dailyStreakEnabled', true) == true &&
+             baseReward >= 1 &&
+             'lastCheckInAt' in d &&
+             d.lastCheckInAt <= request.time &&
+             !('spinDayStartAt' in d) &&
+             d.streakCount == 1 &&
+             d.totalCheckIns == 1 &&
+             d.lastClaimAmount == baseReward &&
+             d.totalStreakEarnings == baseReward &&
+             d.freeSpinsToday == 0 && d.adSpinsToday == 0 && d.totalSpins == 0 && d.totalSpinEarnings == 0;
+    }
+
+    function isValidSpinCreate(d, settings) {
+      let spinMax = settings.get('spinMaxReward', 10);
+      let freeSpinLim = settings.get('dailyFreeSpins', 1);
+      let adSpinLim = settings.get('dailyAdSpins', 2);
+      let adsOn = settings.get('adsEnabled', false) == true;
+      return settings.get('spinEnabled', true) == true &&
+             spinMax >= 1 &&
+             'spinDayStartAt' in d &&
+             d.spinDayStartAt <= request.time &&
+             !('lastCheckInAt' in d) &&
+             d.streakCount == 0 && d.totalCheckIns == 0 && d.totalStreakEarnings == 0 &&
+             d.totalSpins == 1 &&
+             d.lastClaimAmount >= 1 && d.lastClaimAmount <= spinMax &&
+             d.totalSpinEarnings == d.lastClaimAmount &&
+             ((d.lastClaimType == 'SPIN_FREE' && freeSpinLim >= 1 && d.freeSpinsToday == 1 && d.adSpinsToday == 0) ||
+              (d.lastClaimType == 'SPIN_AD' && adsOn && adSpinLim >= 1 && d.adSpinsToday == 1 && d.freeSpinsToday == 0));
+    }
+
+    function canCreateDailyBonusState(userId) {
+      let settings = exists(/databases/$(database)/documents/settings/app) ? get(/databases/$(database)/documents/settings/app).data : {};
+      let d = incoming();
+      let userRef = /databases/$(database)/documents/users/$(userId);
+      return isSignedIn() &&
+             isValidId(userId) &&
+             request.auth.uid == userId &&
+             d.userId == request.auth.uid &&
+             d.keys().hasAll(['userId', 'streakCount', 'totalCheckIns', 'totalStreakEarnings', 'freeSpinsToday', 'adSpinsToday', 'totalSpins', 'totalSpinEarnings', 'lastClaimType', 'lastClaimAmount', 'lastClaimAt', 'totalClaimCount']) &&
+             d.keys().hasOnly(['userId', 'streakCount', 'lastCheckInAt', 'totalCheckIns', 'totalStreakEarnings', 'spinDayStartAt', 'freeSpinsToday', 'adSpinsToday', 'totalSpins', 'totalSpinEarnings', 'lastClaimType', 'lastClaimAmount', 'lastClaimAt', 'totalClaimCount']) &&
+             isValidDailyBonusState(d) &&
+             d.lastClaimAt <= request.time &&
+             d.totalClaimCount == 1 &&
+             ((d.lastClaimType == 'CHECKIN' && isValidCheckInCreate(d, settings)) ||
+              ((d.lastClaimType == 'SPIN_FREE' || d.lastClaimType == 'SPIN_AD') && isValidSpinCreate(d, settings))) &&
+             exists(userRef) &&
+             getAfter(userRef).data.wallet == get(userRef).data.wallet + d.lastClaimAmount;
+    }
+
+    function isValidCheckInUpdate(d, prev, changed, settings) {
+      let baseReward = settings.get('dailyStreakBaseReward', 1);
+      let day7Reward = settings.get('dailyStreakDay7Reward', 10);
+      let hasCheckedIn = 'lastCheckInAt' in prev;
+      let keepStreak = hasCheckedIn && prev.streakCount >= 1 && prev.streakCount < 7 && request.time < prev.lastCheckInAt + duration.value(48, 'h');
+      let nextStreak = keepStreak ? prev.streakCount + 1 : 1;
+      let expectedReward = nextStreak == 7 ? day7Reward : nextStreak * baseReward;
+      return settings.get('dailyStreakEnabled', true) == true &&
+             baseReward >= 1 &&
+             (!hasCheckedIn || request.time >= prev.lastCheckInAt + duration.value(20, 'h')) &&
+             'lastCheckInAt' in d &&
+             d.lastCheckInAt <= request.time &&
+             d.streakCount == nextStreak &&
+             d.totalCheckIns == prev.totalCheckIns + 1 &&
+             d.lastClaimAmount == expectedReward &&
+             d.totalStreakEarnings == prev.totalStreakEarnings + expectedReward &&
+             !('spinDayStartAt' in changed) &&
+             d.freeSpinsToday == prev.freeSpinsToday &&
+             d.adSpinsToday == prev.adSpinsToday &&
+             d.totalSpins == prev.totalSpins &&
+             d.totalSpinEarnings == prev.totalSpinEarnings;
+    }
+
+    function isValidSpinUpdate(d, prev, changed, settings) {
+      let freeSpinLim = settings.get('dailyFreeSpins', 1);
+      let adSpinLim = settings.get('dailyAdSpins', 2);
+      let spinMax = settings.get('spinMaxReward', 10);
+      let adsOn = settings.get('adsEnabled', false) == true;
+      let hasSpun = 'spinDayStartAt' in prev;
+      let nextSpinWindow = !hasSpun || request.time >= prev.spinDayStartAt + duration.value(24, 'h');
+      return settings.get('spinEnabled', true) == true &&
+             spinMax >= 1 &&
+             'spinDayStartAt' in d &&
+             d.spinDayStartAt <= request.time &&
+             d.lastClaimAmount >= 1 && d.lastClaimAmount <= spinMax &&
+             d.totalSpins == prev.totalSpins + 1 &&
+             d.totalSpinEarnings == prev.totalSpinEarnings + d.lastClaimAmount &&
+             !('lastCheckInAt' in changed) &&
+             d.streakCount == prev.streakCount &&
+             d.totalCheckIns == prev.totalCheckIns &&
+             d.totalStreakEarnings == prev.totalStreakEarnings &&
+             (nextSpinWindow
+               ? ((!hasSpun || d.spinDayStartAt >= prev.spinDayStartAt + duration.value(24, 'h')) &&
+                  ((d.lastClaimType == 'SPIN_FREE' && freeSpinLim >= 1 && d.freeSpinsToday == 1 && d.adSpinsToday == 0) ||
+                   (d.lastClaimType == 'SPIN_AD' && adsOn && adSpinLim >= 1 && d.adSpinsToday == 1 && d.freeSpinsToday == 0)))
+               : (d.spinDayStartAt == prev.spinDayStartAt &&
+                  ((d.lastClaimType == 'SPIN_FREE' && d.freeSpinsToday == prev.freeSpinsToday + 1 && d.freeSpinsToday <= freeSpinLim && d.adSpinsToday == prev.adSpinsToday) ||
+                   (d.lastClaimType == 'SPIN_AD' && adsOn && d.adSpinsToday == prev.adSpinsToday + 1 && d.adSpinsToday <= adSpinLim && d.freeSpinsToday == prev.freeSpinsToday))));
+    }
+
+    function canUpdateDailyBonusState(userId) {
+      let settings = exists(/databases/$(database)/documents/settings/app) ? get(/databases/$(database)/documents/settings/app).data : {};
+      let d = incoming();
+      let prev = existing();
+      let changed = d.diff(prev).affectedKeys();
+      let userRef = /databases/$(database)/documents/users/$(userId);
+      return isSignedIn() &&
+             isValidId(userId) &&
+             request.auth.uid == userId &&
+             d.userId == prev.userId &&
+             isValidDailyBonusState(d) &&
+             d.lastClaimAt <= request.time &&
+             d.totalClaimCount == prev.totalClaimCount + 1 &&
+             request.time >= prev.lastClaimAt + duration.value(4, 's') &&
+             changed.hasOnly(['streakCount', 'lastCheckInAt', 'totalCheckIns', 'totalStreakEarnings', 'spinDayStartAt', 'freeSpinsToday', 'adSpinsToday', 'totalSpins', 'totalSpinEarnings', 'lastClaimType', 'lastClaimAmount', 'lastClaimAt', 'totalClaimCount']) &&
+             ((d.lastClaimType == 'CHECKIN' && isValidCheckInUpdate(d, prev, changed, settings)) ||
+              ((d.lastClaimType == 'SPIN_FREE' || d.lastClaimType == 'SPIN_AD') && isValidSpinUpdate(d, prev, changed, settings))) &&
+             getAfter(userRef).data.wallet == get(userRef).data.wallet + d.lastClaimAmount;
     }
 
     function canCreateAdRewardState(userId) {
@@ -282,7 +448,7 @@ service cloud.firestore {
       allow create: if isAdmin() &&
                        settingId == 'app' &&
                        incoming().keys().hasAll(['upiId', 'upiName', 'adminPhone', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['upiId', 'upiName', 'adminPhone', 'referralBonus', 'appDownloadUrl', 'withdrawalFeePercent', 'minWithdrawal', 'sponsorTitle', 'sponsorSubtitle', 'sponsorUrl', 'depositBonusPercent', 'depositOfferMinAmount', 'depositOfferLabel', 'adsEnabled', 'adsTestMode', 'unityGameId', 'unityBannerPlacementId', 'unityInterstitialPlacementId', 'unityRewardedPlacementId', 'adRewardAmount', 'dailyAdLimit', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['upiId', 'upiName', 'adminPhone', 'referralBonus', 'appDownloadUrl', 'withdrawalFeePercent', 'minWithdrawal', 'sponsorTitle', 'sponsorSubtitle', 'sponsorUrl', 'depositBonusPercent', 'depositOfferMinAmount', 'depositOfferLabel', 'adsEnabled', 'adsTestMode', 'unityGameId', 'unityBannerPlacementId', 'unityInterstitialPlacementId', 'unityRewardedPlacementId', 'adRewardAmount', 'dailyAdLimit', 'dailyStreakEnabled', 'dailyStreakBaseReward', 'dailyStreakDay7Reward', 'spinEnabled', 'dailyFreeSpins', 'dailyAdSpins', 'spinMaxReward', 'updatedAt']) &&
                        isValidSettings(incoming()) &&
                        incoming().updatedAt is timestamp &&
                        incoming().updatedAt <= request.time;
@@ -291,7 +457,7 @@ service cloud.firestore {
                        isValidSettings(incoming()) &&
                        incoming().updatedAt is timestamp &&
                        incoming().updatedAt <= request.time &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['upiId', 'upiName', 'adminPhone', 'referralBonus', 'appDownloadUrl', 'withdrawalFeePercent', 'minWithdrawal', 'sponsorTitle', 'sponsorSubtitle', 'sponsorUrl', 'depositBonusPercent', 'depositOfferMinAmount', 'depositOfferLabel', 'adsEnabled', 'adsTestMode', 'unityGameId', 'unityBannerPlacementId', 'unityInterstitialPlacementId', 'unityRewardedPlacementId', 'adRewardAmount', 'dailyAdLimit', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['upiId', 'upiName', 'adminPhone', 'referralBonus', 'appDownloadUrl', 'withdrawalFeePercent', 'minWithdrawal', 'sponsorTitle', 'sponsorSubtitle', 'sponsorUrl', 'depositBonusPercent', 'depositOfferMinAmount', 'depositOfferLabel', 'adsEnabled', 'adsTestMode', 'unityGameId', 'unityBannerPlacementId', 'unityInterstitialPlacementId', 'unityRewardedPlacementId', 'adRewardAmount', 'dailyAdLimit', 'dailyStreakEnabled', 'dailyStreakBaseReward', 'dailyStreakDay7Reward', 'spinEnabled', 'dailyFreeSpins', 'dailyAdSpins', 'spinMaxReward', 'updatedAt']);
       allow delete: if false;
     }
 
@@ -387,7 +553,7 @@ service cloud.firestore {
                           incoming().winningBalance == existing().get('winningBalance', 0) + get(/databases/$(database)/documents/ludoRooms/$(incoming().lastLudoRoomId)).data.prizePool) ||
                          (request.auth.uid == userId &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['wallet', 'updatedAt']) &&
-                          isValidAdRewardWalletIncrement(userId))
+                          (isValidAdRewardWalletIncrement(userId) || isValidDailyBonusWalletIncrement(userId)))
                        );
       allow delete: if false;
     }
@@ -397,6 +563,14 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if canCreateAdRewardState(userId);
       allow update: if canUpdateAdRewardState(userId);
+      allow delete: if false;
+    }
+
+    match /dailyBonusStates/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if canCreateDailyBonusState(userId);
+      allow update: if canUpdateDailyBonusState(userId);
       allow delete: if false;
     }
 
