@@ -85,7 +85,6 @@ fun LudoBuiltInBoardHub(
     waitingRoomsState: UiState<List<LudoRoom>>,
     myRoomsState: UiState<List<LudoRoom>>,
     isBusy: Boolean,
-    onPlayBot: () -> Unit,
     onPlayPassAndPlay: () -> Unit,
     onCreateCashTable: (Long) -> Unit,
     onJoinByCode: (String) -> Unit,
@@ -151,7 +150,7 @@ fun LudoBuiltInBoardHub(
                             )
                         }
                         Text(
-                            text = "Play Tournament Room Code, Smart Bot\nor 2P Pass & Play",
+                            text = "Play Live 1v1 Cash Tables,\nRoom Code or 2P Pass & Play",
                             style = MaterialTheme.typography.titleMedium,
                             color = TextPrimary,
                             fontWeight = FontWeight.ExtraBold
@@ -162,47 +161,25 @@ fun LudoBuiltInBoardHub(
         }
 
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            Surface(
+                color = ArenaSlateDark,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, EmeraldWin.copy(alpha = 0.55f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(onClick = onPlayPassAndPlay)
+                    .testTag("ludo_pass_and_play_button")
             ) {
-                Surface(
-                    color = ArenaSlateDark,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, ContestPurple.copy(alpha = 0.65f)),
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(onClick = onPlayBot)
-                        .testTag("ludo_play_bot_button")
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(Icons.Filled.SmartToy, contentDescription = null, tint = CoinGold)
-                        Text("Play vs Bot", style = MaterialTheme.typography.titleSmall, color = TextPrimary, fontWeight = FontWeight.Bold)
-                        Text("Free offline AI match", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                    }
-                }
-
-                Surface(
-                    color = ArenaSlateDark,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, EmeraldWin.copy(alpha = 0.55f)),
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(onClick = onPlayPassAndPlay)
-                        .testTag("ludo_pass_and_play_button")
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(Icons.Filled.Groups, contentDescription = null, tint = EmeraldWin)
-                        Text("Pass & Play", style = MaterialTheme.typography.titleSmall, color = TextPrimary, fontWeight = FontWeight.Bold)
-                        Text("2 Players same phone", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    Icon(Icons.Filled.Groups, contentDescription = null, tint = EmeraldWin, modifier = Modifier.size(28.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("2P Pass & Play (Offline)", style = MaterialTheme.typography.titleSmall, color = TextPrimary, fontWeight = FontWeight.Bold)
+                        Text("2 Players on the same phone", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                     }
                 }
             }

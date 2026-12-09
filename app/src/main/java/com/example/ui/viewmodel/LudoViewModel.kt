@@ -48,15 +48,6 @@ data class LocalLudoState(
     val winnerSlot: Int? = null
 )
 
-data class LudoMatchmakingState(
-    val isSearching: Boolean = false,
-    val entry: Long = 0L,
-    val prizePool: Long = 0L,
-    val secondsRemaining: Int = 0,
-    val roomId: String? = null,
-    val statusMessage: String = ""
-)
-
 @OptIn(ExperimentalCoroutinesApi::class)
 class LudoViewModel(
     private val repository: LudoRepository,
@@ -75,12 +66,8 @@ class LudoViewModel(
     private val _localState = MutableStateFlow(LocalLudoState())
     val localState: StateFlow<LocalLudoState> = _localState.asStateFlow()
 
-    private val _matchmakingState = MutableStateFlow(LudoMatchmakingState())
-    val matchmakingState: StateFlow<LudoMatchmakingState> = _matchmakingState.asStateFlow()
-
     private var botTurnJob: Job? = null
     private var autoMoveJob: Job? = null
-    private var matchmakingJob: Job? = null
 
     val waitingRoomsState: StateFlow<UiState<List<LudoRoom>>> =
         repository.observeOpenWaitingRooms(currentUserId)
@@ -130,8 +117,6 @@ class LudoViewModel(
     fun openOnlineRoom(roomId: String) {
         botTurnJob?.cancel()
         autoMoveJob?.cancel()
-        matchmakingJob?.cancel()
-        _matchmakingState.value = LudoMatchmakingState()
         _localState.value = LocalLudoState(mode = LudoPlayMode.LOBBY)
         _activeRoomId.value = roomId
     }
@@ -163,33 +148,9 @@ class LudoViewModel(
         }
     }
 
-    fun startBotMatch(playerIgn: String, customStartMessage: String? = null) {
-        botTurnJob?.cancel()
-        autoMoveJob?.cancel()
-        matchmakingJob?.cancel()
-        _matchmakingState.value = LudoMatchmakingState()
-        _activeRoomId.value = null
-        val cleanName = playerIgn.trim().ifBlank { "You" }.take(20)
-        _localState.value = LocalLudoState(
-            mode = LudoPlayMode.VS_BOT,
-            hostName = cleanName,
-            guestName = "FireBot",
-            turnSlot = 0,
-            diceValue = 0,
-            awaitingMove = false,
-            consecutiveSixes = 0,
-            hostTokens = listOf(0, 0, 0, 0),
-            guestTokens = listOf(0, 0, 0, 0),
-            lastAction = customStartMessage ?: "Fair Computer Match started! Roll dice ($cleanName's turn).",
-            winnerSlot = null
-        )
-    }
-
     fun startPassAndPlayMatch(playerOneIgn: String, playerTwoIgn: String = "Player 2") {
         botTurnJob?.cancel()
         autoMoveJob?.cancel()
-        matchmakingJob?.cancel()
-        _matchmakingState.value = LudoMatchmakingState()
         _activeRoomId.value = null
         val p1 = playerOneIgn.trim().ifBlank { "Player 1" }.take(20)
         val p2 = playerTwoIgn.trim().ifBlank { "Player 2" }.take(20)
@@ -215,8 +176,7 @@ class LudoViewModel(
     }
 
     fun quickPlayEntryTier(profile: UserProfile, entry: Long) {
-        if (_isBusy.value || _matchmakingState.value.isSearching) return
-        matchmakingJob?.cancel()
+        if (_isBusy.value) return
         viewModelScope.launch {
             _isBusy.value = true
             try {
@@ -228,125 +188,12 @@ class LudoViewModel(
                             _events.emit("Opponent found! 1v1 ₹$entry Ludo match started.")
                         }
                         is LudoRepository.MatchmakingStartResult.Waiting -> {
-                            beginMatchmakingSearch(startResult.roomId, profile, entry)
+                            openOnlineRoom(startResult.roomId)
+                            _events.emit("₹$entry Ludo table live! Admin & players alerted.")
                         }
                     }
                 }.onFailure { err ->
                     _events.emit(err.message ?: "Unable to start ₹$entry Ludo table.")
-                }
-            } finally {
-                _isBusy.value = false
-            }
-        }
-    }
-
-    private fun beginMatchmakingSearch(roomId: String, profile: UserProfile, entry: Long) {
-        matchmakingJob?.cancel()
-        val prizePool = LudoRoom.calculatePrizePool(entry)
-        _matchmakingState.value = LudoMatchmakingState(
-            isSearching = true,
-            entry = entry,
-            prizePool = prizePool,
-            secondsRemaining = MATCHMAKING_SEARCH_SECONDS,
-            roomId = roomId,
-            statusMessage = "Searching for a live ₹$entry opponent..."
-        )
-
-        matchmakingJob = viewModelScope.launch {
-            val observerJob = launch {
-                repository.observeRoom(roomId, currentUserId).collect { room ->
-                    if (room != null && LudoRoomStatus.fromRaw(room.status) == LudoRoomStatus.PLAYING) {
-                        openOnlineRoom(roomId)
-                        _events.emit("Live opponent joined! 1v1 ₹$entry Ludo match started.")
-                    }
-                }
-            }
-
-            try {
-                for (sec in MATCHMAKING_SEARCH_SECONDS downTo 1) {
-                    if (!_matchmakingState.value.isSearching) return@launch
-                    _matchmakingState.value = _matchmakingState.value.copy(
-                        secondsRemaining = sec,
-                        statusMessage = "Searching for live ₹$entry opponent (${sec}s)..."
-                    )
-                    delay(1_000L)
-                }
-
-                if (!_matchmakingState.value.isSearching) return@launch
-                observerJob.cancel()
-
-                val cancelRes = repository.cancelWaitingRoom(roomId)
-                if (cancelRes.isSuccess) {
-                    _matchmakingState.value = LudoMatchmakingState()
-                    val notice = if (entry > 0L) {
-                        "No live ₹$entry player joined — ₹$entry refunded to Wallet! Playing fair match vs FireBot."
-                    } else {
-                        "No live player joined — playing fair match vs FireBot."
-                    }
-                    _events.emit(notice)
-                    startBotMatch(profile.ign, notice)
-                } else {
-                    openOnlineRoom(roomId)
-                    _events.emit("Opponent joined right in time! Match is live.")
-                }
-            } finally {
-                observerJob.cancel()
-            }
-        }
-    }
-
-    fun cancelMatchmaking() {
-        val current = _matchmakingState.value
-        val roomId = current.roomId
-        matchmakingJob?.cancel()
-        _matchmakingState.value = LudoMatchmakingState()
-        if (roomId.isNullOrBlank()) return
-
-        viewModelScope.launch {
-            _isBusy.value = true
-            try {
-                val res = repository.cancelWaitingRoom(roomId)
-                res.onSuccess {
-                    _events.emit(
-                        if (current.entry > 0L) "Search cancelled & ₹${current.entry} refunded to Wallet."
-                        else "Search cancelled."
-                    )
-                }.onFailure {
-                    openOnlineRoom(roomId)
-                    _events.emit("Opponent already joined! Opening your live Ludo board.")
-                }
-            } finally {
-                _isBusy.value = false
-            }
-        }
-    }
-
-    fun switchMatchmakingToBotNow(playerIgn: String) {
-        val current = _matchmakingState.value
-        val roomId = current.roomId
-        matchmakingJob?.cancel()
-        _matchmakingState.value = LudoMatchmakingState()
-
-        if (roomId.isNullOrBlank()) {
-            startBotMatch(playerIgn)
-            return
-        }
-
-        viewModelScope.launch {
-            _isBusy.value = true
-            try {
-                val res = repository.cancelWaitingRoom(roomId)
-                if (res.isSuccess) {
-                    val notice = if (current.entry > 0L) {
-                        "₹${current.entry} refunded to Wallet! Fair match vs Computer (FireBot) started."
-                    } else {
-                        "Fair match vs Computer (FireBot) started."
-                    }
-                    _events.emit(notice)
-                    startBotMatch(playerIgn, notice)
-                } else {
-                    openOnlineRoom(roomId)
-                    _events.emit("Opponent already joined! Opening your live Ludo board.")
                 }
             } finally {
                 _isBusy.value = false
@@ -684,6 +531,5 @@ class LudoViewModel(
     private companion object {
         const val TAG = "LudoViewModel"
         const val STOP_TIMEOUT_MILLIS = 5_000L
-        const val MATCHMAKING_SEARCH_SECONDS = 10
     }
 }

@@ -37,12 +37,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
@@ -129,6 +131,7 @@ import com.example.ui.theme.CoinGold
 import com.example.ui.theme.CrimsonReject
 import com.example.ui.theme.EmeraldWin
 import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.LudoEntryGreen
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -139,6 +142,8 @@ fun AdminDashboardScreen(
     matchesState: UiState<List<TournamentMatch>>,
     registrationsState: UiState<Map<String, List<MatchRegistration>>>,
     tournamentBoardsByMatch: Map<String, List<LudoRoom>> = emptyMap(),
+    waitingLudoRooms: List<LudoRoom> = emptyList(),
+    activeAdminLudoRooms: List<LudoRoom> = emptyList(),
     depositsState: UiState<List<DepositRequest>>,
     withdrawalsState: UiState<List<WithdrawalRequest>>,
     ownerPayoutsState: UiState<List<OwnerPayout>>,
@@ -148,8 +153,11 @@ fun AdminDashboardScreen(
     settingsState: UiState<AppSettings>,
     isBusy: Boolean,
     openDepositsTrigger: Int = 0,
+    openLudoTrigger: Int = 0,
     onBackToPlayer: () -> Unit,
     onRefreshApkDownloads: () -> Unit,
+    onJoinLudoTable: (LudoRoom) -> Unit = {},
+    onResumeLudoTable: (LudoRoom) -> Unit = {},
     onCreateMatch: (String, String, String, String, String, String, String, String, String, String, String, () -> Unit) -> Unit,
     onUpdateRoom: (matchId: String, roomId: String, roomPass: String) -> Unit,
     onToggleMatchStatus: (TournamentMatch) -> Unit,
@@ -177,6 +185,11 @@ fun AdminDashboardScreen(
     LaunchedEffect(openDepositsTrigger) {
         if (openDepositsTrigger > 0) {
             selectedTab = AdminTab.DEPOSITS
+        }
+    }
+    LaunchedEffect(openLudoTrigger) {
+        if (openLudoTrigger > 0) {
+            selectedTab = AdminTab.MATCHES
         }
     }
     var matchToDelete by remember { mutableStateOf<TournamentMatch?>(null) }
@@ -218,7 +231,14 @@ fun AdminDashboardScreen(
                         NavigationRailItem(
                             selected = selected,
                             onClick = { selectedTab = tab },
-                            icon = { AdminTabIcon(tab, pendingDepositsCount, pendingWithdrawalsCount) },
+                            icon = {
+                                AdminTabIcon(
+                                    tab = tab,
+                                    pendingDeposits = pendingDepositsCount,
+                                    pendingWithdrawals = pendingWithdrawalsCount,
+                                    waitingLudoPlayers = waitingLudoRooms.size
+                                )
+                            },
                             label = { Text(adminTabLabel(tab), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             colors = NavigationRailItemDefaults.colors(
                                 selectedIconColor = BlazeOrange,
@@ -242,6 +262,8 @@ fun AdminDashboardScreen(
                         matchesState = matchesState,
                         registrationsState = registrationsState,
                         tournamentBoardsByMatch = tournamentBoardsByMatch,
+                        waitingLudoRooms = waitingLudoRooms,
+                        activeAdminLudoRooms = activeAdminLudoRooms,
                         depositsState = depositsState,
                         withdrawalsState = withdrawalsState,
                         ownerPayoutsState = ownerPayoutsState,
@@ -252,6 +274,8 @@ fun AdminDashboardScreen(
                         settingsState = settingsState,
                         isBusy = isBusy,
                         onRefreshApkDownloads = onRefreshApkDownloads,
+                        onJoinLudoTable = onJoinLudoTable,
+                        onResumeLudoTable = onResumeLudoTable,
                         onCreateMatch = onCreateMatch,
                         onUpdateRoom = onUpdateRoom,
                         onToggleMatchStatus = onToggleMatchStatus,
@@ -282,7 +306,14 @@ fun AdminDashboardScreen(
                             NavigationBarItem(
                                 selected = selected,
                                 onClick = { selectedTab = tab },
-                                icon = { AdminTabIcon(tab, pendingDepositsCount, pendingWithdrawalsCount) },
+                                icon = {
+                                    AdminTabIcon(
+                                        tab = tab,
+                                        pendingDeposits = pendingDepositsCount,
+                                        pendingWithdrawals = pendingWithdrawalsCount,
+                                        waitingLudoPlayers = waitingLudoRooms.size
+                                    )
+                                },
                                 label = {
                                     Text(
                                         text = adminTabLabel(tab),
@@ -309,6 +340,8 @@ fun AdminDashboardScreen(
                     matchesState = matchesState,
                     registrationsState = registrationsState,
                     tournamentBoardsByMatch = tournamentBoardsByMatch,
+                    waitingLudoRooms = waitingLudoRooms,
+                    activeAdminLudoRooms = activeAdminLudoRooms,
                     depositsState = depositsState,
                     withdrawalsState = withdrawalsState,
                     ownerPayoutsState = ownerPayoutsState,
@@ -319,6 +352,8 @@ fun AdminDashboardScreen(
                     settingsState = settingsState,
                     isBusy = isBusy,
                     onRefreshApkDownloads = onRefreshApkDownloads,
+                    onJoinLudoTable = onJoinLudoTable,
+                    onResumeLudoTable = onResumeLudoTable,
                     onCreateMatch = onCreateMatch,
                     onUpdateRoom = onUpdateRoom,
                     onToggleMatchStatus = onToggleMatchStatus,
@@ -500,6 +535,8 @@ private fun AdminTabBody(
     matchesState: UiState<List<TournamentMatch>>,
     registrationsState: UiState<Map<String, List<MatchRegistration>>>,
     tournamentBoardsByMatch: Map<String, List<LudoRoom>>,
+    waitingLudoRooms: List<LudoRoom>,
+    activeAdminLudoRooms: List<LudoRoom>,
     depositsState: UiState<List<DepositRequest>>,
     withdrawalsState: UiState<List<WithdrawalRequest>>,
     ownerPayoutsState: UiState<List<OwnerPayout>>,
@@ -510,6 +547,8 @@ private fun AdminTabBody(
     settingsState: UiState<AppSettings>,
     isBusy: Boolean,
     onRefreshApkDownloads: () -> Unit,
+    onJoinLudoTable: (LudoRoom) -> Unit,
+    onResumeLudoTable: (LudoRoom) -> Unit,
     onCreateMatch: (String, String, String, String, String, String, String, String, String, String, String, () -> Unit) -> Unit,
     onUpdateRoom: (String, String, String) -> Unit,
     onToggleMatchStatus: (TournamentMatch) -> Unit,
@@ -562,6 +601,15 @@ private fun AdminTabBody(
 
         when (selectedTab) {
             AdminTab.MATCHES -> {
+                item {
+                    AdminLiveLudoQueueCard(
+                        waitingLudoRooms = waitingLudoRooms,
+                        activeAdminLudoRooms = activeAdminLudoRooms,
+                        isBusy = isBusy,
+                        onJoinLudoTable = onJoinLudoTable,
+                        onResumeLudoTable = onResumeLudoTable
+                    )
+                }
                 item {
                     AdminEarningsOverviewCard(
                         matchesState = matchesState,
@@ -2142,7 +2190,8 @@ private fun AdminSettingsCard(
 private fun AdminTabIcon(
     tab: AdminTab,
     pendingDeposits: Int,
-    pendingWithdrawals: Int
+    pendingWithdrawals: Int,
+    waitingLudoPlayers: Int
 ) {
     val icon = when (tab) {
         AdminTab.MATCHES -> Icons.Filled.EmojiEvents
@@ -2152,6 +2201,7 @@ private fun AdminTabIcon(
         AdminTab.SETTINGS -> Icons.Filled.Settings
     }
     val badgeCount = when (tab) {
+        AdminTab.MATCHES -> waitingLudoPlayers
         AdminTab.DEPOSITS -> pendingDeposits
         AdminTab.WITHDRAWALS -> pendingWithdrawals
         else -> 0
@@ -2159,7 +2209,10 @@ private fun AdminTabIcon(
     if (badgeCount > 0) {
         BadgedBox(
             badge = {
-                Badge(containerColor = BlazeOrange, contentColor = TextPrimary) {
+                Badge(
+                    containerColor = if (tab == AdminTab.MATCHES) LudoEntryGreen else BlazeOrange,
+                    contentColor = TextPrimary
+                ) {
                     Text(badgeCount.toString())
                 }
             }
@@ -2168,6 +2221,206 @@ private fun AdminTabIcon(
         }
     } else {
         Icon(imageVector = icon, contentDescription = adminTabLabel(tab))
+    }
+}
+
+@Composable
+private fun AdminLiveLudoQueueCard(
+    waitingLudoRooms: List<LudoRoom>,
+    activeAdminLudoRooms: List<LudoRoom>,
+    isBusy: Boolean,
+    onJoinLudoTable: (LudoRoom) -> Unit,
+    onResumeLudoTable: (LudoRoom) -> Unit
+) {
+    val hasLiveActivity = waitingLudoRooms.isNotEmpty() || activeAdminLudoRooms.isNotEmpty()
+    Surface(
+        color = ArenaSlateDark,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(
+            width = if (hasLiveActivity) 1.5.dp else 1.dp,
+            color = if (waitingLudoRooms.isNotEmpty()) LudoEntryGreen else ArenaSlateBorder
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Casino,
+                        contentDescription = null,
+                        tint = if (waitingLudoRooms.isNotEmpty()) LudoEntryGreen else BlazeOrange
+                    )
+                    Column {
+                        Text(
+                            text = if (waitingLudoRooms.isNotEmpty()) {
+                                "Live Ludo Players Waiting (${waitingLudoRooms.size})"
+                            } else {
+                                "Live 1v1 Ludo Queue"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = if (waitingLudoRooms.isNotEmpty()) {
+                                "Tap Join & Play to jump directly into the match with fair dice."
+                            } else {
+                                "Instant phone & in-app alerts fire whenever a player opens a ₹5–₹1,000 table."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
+                }
+            }
+
+            waitingLudoRooms.forEach { room ->
+                Surface(
+                    color = ArenaSlateSurface,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, LudoEntryGreen.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${room.hostIgn.ifBlank { "Player" }} is waiting",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "Room #${room.roomCode} • ${formatTimestampShort(room.createdAt)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary
+                                )
+                            }
+                            Surface(
+                                color = LudoEntryGreen.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, LudoEntryGreen.copy(alpha = 0.5f))
+                            ) {
+                                Text(
+                                    text = "WAITING",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = LudoEntryGreen,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (room.entry > 0L) {
+                                    "Entry ₹${room.entry}  •  Win ₹${room.prizePool}"
+                                } else {
+                                    "Free Practice Match"
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = CoinGold
+                            )
+                            Button(
+                                onClick = { onJoinLudoTable(room) },
+                                enabled = !isBusy,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = LudoEntryGreen,
+                                    contentColor = TextPrimary
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("admin_join_ludo_${room.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.PlayArrow,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = if (room.entry > 0L) "JOIN ₹${room.entry}" else "JOIN FREE",
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            activeAdminLudoRooms.forEach { room ->
+                Surface(
+                    color = ArenaSlateSurface,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, BlazeOrange.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${room.hostIgn} vs ${room.guestIgn.ifBlank { "Opponent" }}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Live Match • Entry ₹${room.entry} • Prize ₹${room.prizePool}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = BlazeOrange
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = { onResumeLudoTable(room) },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = BlazeOrange,
+                                contentColor = TextPrimary
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("admin_resume_ludo_${room.id}")
+                        ) {
+                            Text("RESUME", fontWeight = FontWeight.ExtraBold)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

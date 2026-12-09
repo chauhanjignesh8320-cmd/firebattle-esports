@@ -99,7 +99,6 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.WalletTeal
-import com.example.ui.viewmodel.LudoMatchmakingState
 import com.example.ui.viewmodel.LudoViewModel
 
 @Composable
@@ -126,7 +125,6 @@ fun LudoArenaScreen(
 ) {
     val context = LocalContext.current
     val localState by ludoViewModel.localState.collectAsStateWithLifecycle()
-    val matchmakingState by ludoViewModel.matchmakingState.collectAsStateWithLifecycle()
     val activeRoomId by ludoViewModel.activeRoomId.collectAsStateWithLifecycle()
     val activeRoomState by ludoViewModel.activeOnlineRoomState.collectAsStateWithLifecycle()
     val waitingRoomsState by ludoViewModel.waitingRoomsState.collectAsStateWithLifecycle()
@@ -153,13 +151,11 @@ fun LudoArenaScreen(
             .groupingBy { it.entry }
             .eachCount()
     }
-    val isLocalActive = localState.mode == LudoPlayMode.VS_BOT || localState.mode == LudoPlayMode.PASS_AND_PLAY
+    val isLocalActive = localState.mode == LudoPlayMode.PASS_AND_PLAY
     val isOnlineActive = !activeRoomId.isNullOrBlank()
-    val isSearchingMatch = matchmakingState.isSearching
 
     val navigateBackStep = {
         when {
-            isSearchingMatch -> ludoViewModel.cancelMatchmaking()
             isLocalActive -> ludoViewModel.exitLocalMatch()
             isOnlineActive -> ludoViewModel.closeActiveRoom()
             showBoardHub -> showBoardHub = false
@@ -199,8 +195,6 @@ fun LudoArenaScreen(
                 val activeRoomObj = (activeRoomState as? UiState.Success)?.data
                 Text(
                     text = when {
-                        isSearchingMatch -> "Finding Ludo Opponent..."
-                        localState.mode == LudoPlayMode.VS_BOT -> "Ludo vs Computer (FireBot)"
                         localState.mode == LudoPlayMode.PASS_AND_PLAY -> "Ludo Pass & Play"
                         isOnlineActive && activeRoomObj?.isTournamentBoard == true ->
                             "Board #${activeRoomObj.boardNumber} • Ludo"
@@ -220,7 +214,7 @@ fun LudoArenaScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (!showBoardHub && !isLocalActive && !isOnlineActive && !isSearchingMatch) {
+                if (!showBoardHub && !isLocalActive && !isOnlineActive) {
                     Surface(
                         color = BlazeOrange,
                         shape = RoundedCornerShape(50),
@@ -287,54 +281,36 @@ fun LudoArenaScreen(
                 .fillMaxWidth()
         ) {
             when {
-                isSearchingMatch -> {
-                    LudoMatchmakingSearchStage(
-                        state = matchmakingState,
-                        isBusy = isBusy,
-                        onPlayBotNow = { ludoViewModel.switchMatchmakingToBotNow(profile.ign) },
-                        onCancelSearch = { ludoViewModel.cancelMatchmaking() }
-                    )
-                }
-
                 isLocalActive -> {
                     val winnerName = when (localState.winnerSlot) {
                         0 -> localState.hostName
                         1 -> localState.guestName
                         else -> null
                     }
-                    val isHumanTurn = if (localState.mode == LudoPlayMode.VS_BOT) {
-                        localState.turnSlot == 0
-                    } else {
-                        true
-                    }
                     LudoMatchBoardStage(
-                        modeBadge = if (localState.mode == LudoPlayMode.VS_BOT) "VS COMPUTER (FAIR BOT)" else "2P PASS & PLAY",
+                        modeBadge = "2P PASS & PLAY",
                         hostName = localState.hostName,
                         guestName = localState.guestName,
-                        isBotOpponent = localState.mode == LudoPlayMode.VS_BOT,
+                        isBotOpponent = false,
                         hostTokens = localState.hostTokens,
                         guestTokens = localState.guestTokens,
                         activeTurnSlot = localState.turnSlot,
                         diceValue = localState.diceValue,
                         awaitingMove = localState.awaitingMove,
-                        canRollNow = isHumanTurn && !localState.awaitingMove && winnerName == null,
-                        canMoveTokenNow = isHumanTurn && localState.awaitingMove && winnerName == null,
+                        canRollNow = !localState.awaitingMove && winnerName == null,
+                        canMoveTokenNow = localState.awaitingMove && winnerName == null,
                         isBusy = false,
                         lastAction = localState.lastAction,
                         prizePool = 0L,
                         winnerName = winnerName,
                         isOnlineMatch = false,
-                        didLocalUserWin = winnerName != null && (localState.mode == LudoPlayMode.PASS_AND_PLAY || localState.winnerSlot == 0),
+                        didLocalUserWin = winnerName != null,
                         onRollClick = { ludoViewModel.rollLocalDice() },
                         onTokenSelected = { idx -> ludoViewModel.moveLocalToken(idx) },
                         onForfeitOrExit = { ludoViewModel.exitLocalMatch() },
                         onPlayAgainLocal = {
                             UnityAdsController.maybeShowInterstitial(context, settings)
-                            if (localState.mode == LudoPlayMode.VS_BOT) {
-                                ludoViewModel.startBotMatch(profile.ign)
-                            } else {
-                                ludoViewModel.startPassAndPlayMatch(localState.hostName, localState.guestName)
-                            }
+                            ludoViewModel.startPassAndPlayMatch(localState.hostName, localState.guestName)
                         },
                         onReturnLobby = {
                             ludoViewModel.exitLocalMatch()
@@ -455,7 +431,6 @@ fun LudoArenaScreen(
                 waitingRoomsState = waitingRoomsState,
                 myRoomsState = myRoomsState,
                 isBusy = isBusy,
-                onPlayBot = { ludoViewModel.startBotMatch(profile.ign) },
                 onPlayPassAndPlay = { ludoViewModel.startPassAndPlayMatch(profile.ign, "Friend") },
                 onCreateCashTable = { entry ->
                     if (!hasInternetConnection(context)) {
@@ -512,7 +487,6 @@ fun LudoArenaScreen(
                         ludoViewModel.quickPlayEntryTier(profile, entry)
                     }
                 },
-                onPlayFreeBot = { ludoViewModel.startBotMatch(profile.ign) },
                 onJoinMatchClick = onRequestJoinMatch,
                 onViewMoreMatchClick = onInspectMatch,
                 onPlayLudoMatch = onPlayLudoMatch,
@@ -522,7 +496,7 @@ fun LudoArenaScreen(
             }
         }
 
-        if (!isLocalActive && !isOnlineActive && !isSearchingMatch) {
+        if (!isLocalActive && !isOnlineActive) {
             UnityBannerAdSlot(settings = settings)
         }
     }
@@ -544,7 +518,6 @@ private fun LudoSlotsTournamentFeed(
     onSelectFeed: (String) -> Unit,
     onSelectFormat: (String) -> Unit,
     onQuickPlayTier: (Long) -> Unit,
-    onPlayFreeBot: () -> Unit,
     onJoinMatchClick: (TournamentMatch) -> Unit,
     onViewMoreMatchClick: (TournamentMatch) -> Unit,
     onPlayLudoMatch: (TournamentMatch, MatchRegistration) -> Unit,
@@ -653,21 +626,6 @@ private fun LudoSlotsTournamentFeed(
                         onEnterClick = { onQuickPlayTier(tierEntry) }
                     )
                 }
-
-                item {
-                    OutlinedButton(
-                        onClick = onPlayFreeBot,
-                        border = BorderStroke(1.2.dp, ContestPurple.copy(alpha = 0.6f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .testTag("ludo_quick_free_bot_button")
-                    ) {
-                        Icon(Icons.Filled.SmartToy, contentDescription = null, tint = ContestPurple, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Free Practice vs Computer (FireBot)", color = ContestPurple, fontWeight = FontWeight.Bold)
-                    }
-                }
             }
 
             if (filteredMatches.isEmpty()) {
@@ -726,7 +684,7 @@ private fun LudoSlotsTournamentFeed(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Room Code Tables, Pass & Play or Computer Bot",
+                                text = "Room Code Tables & 2P Pass & Play",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary
                             )
@@ -880,7 +838,7 @@ private fun LudoQuickContestCard(
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = if (waitingCount > 0) "Live Now" else "10s Match",
+                            text = if (waitingCount > 0) "Live Now" else "1v1 Live",
                             style = MaterialTheme.typography.labelSmall,
                             color = ArenaInkDark,
                             fontWeight = FontWeight.Bold,
@@ -921,117 +879,6 @@ private fun LudoQuickContestCard(
                             maxLines = 1
                         )
                     }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LudoMatchmakingSearchStage(
-    state: LudoMatchmakingState,
-    isBusy: Boolean,
-    onPlayBotNow: () -> Unit,
-    onCancelSearch: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(20.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Surface(
-            color = ArenaSlateDark,
-            shape = RoundedCornerShape(20.dp),
-            border = BorderStroke(1.5.dp, BlazeOrange.copy(alpha = 0.7f)),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(22.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Surface(
-                    color = BlazeOrange.copy(alpha = 0.16f),
-                    shape = CircleShape,
-                    modifier = Modifier.size(72.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(
-                            color = BlazeOrange,
-                            strokeWidth = 3.5.dp,
-                            modifier = Modifier.size(56.dp)
-                        )
-                        Text(
-                            text = "${state.secondsRemaining}s",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = CoinGold,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
-                }
-
-                Text(
-                    text = "Searching Live Opponent...",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = TextPrimary,
-                    fontWeight = FontWeight.ExtraBold,
-                    textAlign = TextAlign.Center
-                )
-
-                Text(
-                    text = "Entry: ₹${state.entry}  •  1v1 Win Prize: ₹${state.prizePool}",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = EmeraldWin,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center
-                )
-
-                LinearProgressIndicator(
-                    progress = { (state.secondsRemaining.coerceIn(0, 10)) / 10f },
-                    color = BlazeOrange,
-                    trackColor = ArenaObsidian,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(50))
-                )
-
-                Text(
-                    text = "If no live player joins in ${state.secondsRemaining}s, your ₹${state.entry} entry is safely refunded and a fair match vs Computer (FireBot) starts automatically.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
-                    textAlign = TextAlign.Center
-                )
-
-                Button(
-                    enabled = !isBusy,
-                    onClick = onPlayBotNow,
-                    colors = ButtonDefaults.buttonColors(containerColor = BlazeOrange, contentColor = ArenaWhiteCard),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("ludo_matchmaking_play_bot_now")
-                ) {
-                    Icon(Icons.Filled.SmartToy, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Play vs Computer Now (Refund ₹${state.entry})", fontWeight = FontWeight.ExtraBold)
-                }
-
-                TextButton(
-                    enabled = !isBusy,
-                    onClick = onCancelSearch,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("ludo_matchmaking_cancel_button")
-                ) {
-                    Text(
-                        text = "Cancel & Refund ₹${state.entry}",
-                        color = CrimsonReject,
-                        fontWeight = FontWeight.Bold
-                    )
                 }
             }
         }

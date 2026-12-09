@@ -218,7 +218,11 @@ fun LudoOnlineWaitingRoomCard(
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
-                        text = "Waiting for an opponent to join...",
+                        text = if (room.isTournamentBoard) {
+                            "Waiting for your tournament opponent to join..."
+                        } else {
+                            "Admin & players alerted! Waiting for opponent to join..."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary
                     )
