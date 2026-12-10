@@ -106,9 +106,6 @@ import com.example.data.model.AppSettings
 import com.example.data.model.AppTask
 import com.example.data.model.DailyBonusState
 import com.example.data.model.DepositRequest
-import com.example.data.model.GameTitle
-import com.example.data.model.LudoRoom
-import com.example.data.model.LudoRoomStatus
 import com.example.data.model.MatchMode
 import com.example.data.model.MatchRegistration
 import com.example.data.model.MatchStatus
@@ -116,7 +113,6 @@ import com.example.data.model.PlayerTab
 import com.example.data.model.ReferralRecord
 import com.example.data.model.TaskClaim
 import com.example.data.model.TeamFormat
-import com.example.data.model.TournamentLudoPairing
 import com.example.data.model.TournamentMatch
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
@@ -129,7 +125,6 @@ import com.example.ui.components.TournamentRulesHeroBanner
 import com.example.ui.components.formatTimestampShort
 import com.example.ui.components.hasInternetConnection
 import com.example.ui.components.hasNotificationPermission
-import com.example.ui.components.notifyLudoBoardReady
 import com.example.ui.components.notifyRoomCredentialsReady
 import com.example.ui.theme.ArenaHeaderNavy
 import com.example.ui.theme.ArenaInkDark
@@ -153,7 +148,6 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.WalletTealDark
-import com.example.ui.viewmodel.LudoViewModel
 
 @Composable
 fun PlayerDashboardScreen(
@@ -170,9 +164,6 @@ fun PlayerDashboardScreen(
     dailyBonusState: DailyBonusState? = null,
     activeTasks: List<AppTask> = emptyList(),
     myTaskClaims: List<TaskClaim> = emptyList(),
-    ludoViewModel: LudoViewModel? = null,
-    showLudoArena: Boolean = false,
-    onSetShowLudoArena: (Boolean) -> Unit = {},
     showEarnArena: Boolean = false,
     onSetShowEarnArena: (Boolean) -> Unit = {},
     selectedTab: PlayerTab = PlayerTab.TOURNAMENTS,
@@ -199,178 +190,8 @@ fun PlayerDashboardScreen(
     val context = LocalContext.current
     var showEditProfileDialog by rememberSaveable { mutableStateOf(false) }
     var showAlertsDialog by rememberSaveable { mutableStateOf(false) }
-    var ludoInitialFormat by rememberSaveable { mutableStateOf("All") }
     var pendingJoinMatch by remember { mutableStateOf<TournamentMatch?>(null) }
     var inspectedMatch by remember { mutableStateOf<TournamentMatch?>(null) }
-
-    LaunchedEffect(inspectedMatch?.id, inspectedMatch?.game) {
-        val m = inspectedMatch
-        ludoViewModel?.setInspectedMatchId(if (m != null && m.game == GameTitle.LUDO.label) m.id else null)
-    }
-
-    val inspectedBoards = if (ludoViewModel != null) {
-        val boardsState by ludoViewModel.inspectedMatchBoardsState.collectAsStateWithLifecycle()
-        (boardsState as? UiState.Success)?.data.orEmpty()
-    } else {
-        emptyList()
-    }
-
-    val myLudoRoomsUiState = if (ludoViewModel != null) {
-        val st by ludoViewModel.myRoomsState.collectAsStateWithLifecycle()
-        st
-    } else {
-        UiState.Success(emptyList())
-    }
-    val waitingLudoRoomsUiState = if (ludoViewModel != null) {
-        val st by ludoViewModel.waitingRoomsState.collectAsStateWithLifecycle()
-        st
-    } else {
-        UiState.Success(emptyList())
-    }
-    val activeLudoRoomId = if (ludoViewModel != null) {
-        val id by ludoViewModel.activeRoomId.collectAsStateWithLifecycle()
-        id
-    } else {
-        null
-    }
-
-    val myLudoRooms = (myLudoRoomsUiState as? UiState.Success)?.data.orEmpty()
-    val waitingLudoRooms = (waitingLudoRoomsUiState as? UiState.Success)?.data.orEmpty()
-
-    val liveAllMatches = (matchesState as? UiState.Success)?.data.orEmpty()
-    val completedAllMatches = (completedMatchesState as? UiState.Success)?.data.orEmpty()
-    val joinedIds = (joinedMatchIdsState as? UiState.Success)?.data ?: emptySet()
-    val myRegs = (myRegistrationsListState as? UiState.Success)?.data.orEmpty()
-
-    val joinedLudoPairs = remember(liveAllMatches, myRegs) {
-        val regByMatch = myRegs.associateBy { it.matchId }
-        liveAllMatches.mapNotNull { match ->
-            if (match.game != GameTitle.LUDO.label) return@mapNotNull null
-            val reg = regByMatch[match.id] ?: return@mapNotNull null
-            if (reg.slotNumber !in 1L..match.slots) return@mapNotNull null
-            val boardNum = TournamentLudoPairing.boardForSlot(reg.slotNumber, match.slots)
-            val expectedRoomId = TournamentLudoPairing.roomDocId(match.id, boardNum)
-            Triple(expectedRoomId, match, reg)
-        }
-    }
-    val joinedLudoPairByMatchId = remember(joinedLudoPairs) {
-        joinedLudoPairs.associate { (_, match, reg) -> match.id to (match to reg) }
-    }
-    val expectedTournamentRoomIds = remember(joinedLudoPairs) {
-        joinedLudoPairs.map { it.first }.toSet()
-    }
-    val ludoBoardByMatchId = remember(joinedLudoPairs, myLudoRooms, waitingLudoRooms) {
-        val byId = (waitingLudoRooms + myLudoRooms).associateBy { it.id }
-        buildMap {
-            joinedLudoPairs.forEach { (roomId, match, _) ->
-                byId[roomId]?.let { put(match.id, it) }
-            }
-        }
-    }
-    val activeLudoBoards = remember(myLudoRooms, waitingLudoRooms, expectedTournamentRoomIds, profile.userId) {
-        val playing = myLudoRooms
-            .filter { LudoRoomStatus.fromRaw(it.status) == LudoRoomStatus.PLAYING }
-            .sortedByDescending { room ->
-                val mySlot = if (room.hostUid == profile.userId) 0 else 1
-                room.turnSlot.toInt() == mySlot
-            }
-        val opponentWaiting = waitingLudoRooms.filter {
-            it.isTournamentBoard && it.id in expectedTournamentRoomIds && it.hostUid != profile.userId
-        }
-        val myWaiting = myLudoRooms.filter {
-            LudoRoomStatus.fromRaw(it.status) == LudoRoomStatus.WAITING
-        }
-        (playing + opponentWaiting + myWaiting).distinctBy { it.id }
-    }
-
-    var seededMyRooms by remember { mutableStateOf(false) }
-    val prevMyRoomStatus = remember { mutableMapOf<String, String>() }
-    LaunchedEffect(myLudoRoomsUiState, showLudoArena, activeLudoRoomId) {
-        val list = (myLudoRoomsUiState as? UiState.Success)?.data ?: return@LaunchedEffect
-        if (!seededMyRooms) {
-            list.forEach { prevMyRoomStatus[it.id] = it.status }
-            seededMyRooms = true
-            return@LaunchedEffect
-        }
-        list.forEach { room ->
-            val prev = prevMyRoomStatus[room.id]
-            val viewingThisRoom = showLudoArena && activeLudoRoomId == room.id
-            if (prev == LudoRoomStatus.WAITING.wireValue &&
-                room.status == LudoRoomStatus.PLAYING.wireValue &&
-                room.hostUid == profile.userId &&
-                !viewingThisRoom
-            ) {
-                val boardName = if (room.isTournamentBoard) "Board #${room.boardNumber}" else "Table ${room.roomCode}"
-                val opp = room.guestIgn.ifBlank { "Opponent" }
-                onCopyFeedback("$opp joined $boardName! Tap Resume to roll.")
-                notifyLudoBoardReady(
-                    context = context,
-                    room = room,
-                    title = "$boardName Live — Your Turn!",
-                    message = "$opp joined your Ludo board. Tap to roll the dice!"
-                )
-            }
-            prevMyRoomStatus[room.id] = room.status
-        }
-    }
-
-    var seededOppWaiting by remember { mutableStateOf(false) }
-    val seenOppWaitingIds = remember { mutableSetOf<String>() }
-    LaunchedEffect(waitingLudoRoomsUiState, expectedTournamentRoomIds, showLudoArena, activeLudoRoomId) {
-        val waitingList = (waitingLudoRoomsUiState as? UiState.Success)?.data ?: return@LaunchedEffect
-        if (matchesState !is UiState.Success || myRegistrationsListState !is UiState.Success) return@LaunchedEffect
-        val oppBoards = waitingList.filter {
-            it.isTournamentBoard && it.id in expectedTournamentRoomIds && it.hostUid != profile.userId
-        }
-        if (!seededOppWaiting) {
-            oppBoards.forEach { seenOppWaitingIds.add(it.id) }
-            seededOppWaiting = true
-            return@LaunchedEffect
-        }
-        oppBoards.forEach { room ->
-            if (room.id !in seenOppWaitingIds) {
-                seenOppWaitingIds.add(room.id)
-                val viewingThisRoom = showLudoArena && activeLudoRoomId == room.id
-                if (!viewingThisRoom) {
-                    val host = room.hostIgn.ifBlank { "Opponent" }
-                    onCopyFeedback("$host is waiting on Ludo Board #${room.boardNumber}! Tap Join Board.")
-                    notifyLudoBoardReady(
-                        context = context,
-                        room = room,
-                        title = "Ludo Board #${room.boardNumber} Ready!",
-                        message = "$host is waiting on Board #${room.boardNumber}. Tap to join & play!"
-                    )
-                }
-            }
-        }
-    }
-
-    val playLudoBoardAction: (TournamentMatch, MatchRegistration) -> Unit = { match, reg ->
-        if (!hasInternetConnection(context)) {
-            onCopyFeedback("Turn on internet to open the live Ludo board.")
-        } else {
-            ludoViewModel?.playTournamentMatch(match, reg, profile) {
-                inspectedMatch = null
-                onSetShowLudoArena(true)
-            }
-        }
-    }
-
-    val openActiveLudoBoardAction: (LudoRoom) -> Unit = { room ->
-        val isParticipant = room.hostUid == profile.userId || room.guestUid == profile.userId
-        if (!isParticipant && room.isTournamentBoard) {
-            val pair = joinedLudoPairByMatchId[room.matchId]
-            if (pair != null) {
-                playLudoBoardAction(pair.first, pair.second)
-            } else {
-                ludoViewModel?.openOnlineRoom(room.id)
-                onSetShowLudoArena(true)
-            }
-        } else {
-            ludoViewModel?.openOnlineRoom(room.id)
-            onSetShowLudoArena(true)
-        }
-    }
 
     val activeSettings = (settingsState as? UiState.Success)?.data ?: AppSettings()
     LaunchedEffect(
@@ -391,42 +212,16 @@ fun PlayerDashboardScreen(
 
     LaunchedEffect(initialReferralCode, referralDeepLinkTrigger) {
         if (initialReferralCode.isNotBlank() && profile.referredByCode.isBlank()) {
-            onSetShowLudoArena(false)
             onSetShowEarnArena(false)
             onSelectTab(PlayerTab.REFER)
         }
     }
 
-    BackHandler(enabled = selectedTab != PlayerTab.TOURNAMENTS && !showLudoArena && !showEarnArena) {
+    BackHandler(enabled = selectedTab != PlayerTab.TOURNAMENTS && !showEarnArena) {
         onSelectTab(PlayerTab.TOURNAMENTS)
     }
 
-    if (showLudoArena && ludoViewModel != null) {
-        LudoArenaScreen(
-            ludoViewModel = ludoViewModel,
-            profile = profile,
-            settings = activeSettings,
-            liveLudoMatches = liveAllMatches.filter { it.game == GameTitle.LUDO.label },
-            completedLudoMatches = completedAllMatches.filter { it.game == GameTitle.LUDO.label },
-            joinedIds = joinedIds,
-            myRegistrations = myRegs,
-            activeLudoBoards = activeLudoBoards,
-            ludoBoardByMatchId = ludoBoardByMatchId,
-            initialFormatFilter = ludoInitialFormat,
-            isMatchBusy = isBusy,
-            onRequestJoinMatch = { pendingJoinMatch = it },
-            onInspectMatch = { inspectedMatch = it },
-            onPlayLudoMatch = playLudoBoardAction,
-            onOpenLudoBoard = openActiveLudoBoardAction,
-            onBackToHome = { onSetShowLudoArena(false) },
-            onOpenWallet = {
-                onSetShowLudoArena(false)
-                onSelectTab(PlayerTab.WALLET)
-            },
-            onCopyFeedback = onCopyFeedback,
-            modifier = modifier
-        )
-    } else if (showEarnArena) {
+    if (showEarnArena) {
         PlayerEarnHubScreen(
             profile = profile,
             settings = activeSettings,
@@ -507,22 +302,14 @@ fun PlayerDashboardScreen(
                             dailyBonusState = dailyBonusState,
                             activeTasks = activeTasks,
                             myTaskClaims = myTaskClaims,
-                            activeLudoBoards = activeLudoBoards,
-                            ludoBoardByMatchId = ludoBoardByMatchId,
                             initialReferralCode = initialReferralCode,
                             referralDeepLinkTrigger = referralDeepLinkTrigger,
                             isBusy = isBusy,
                             onSelectTab = onSelectTab,
-                            onOpenLudo = { fmt ->
-                                ludoInitialFormat = fmt
-                                onSetShowLudoArena(true)
-                            },
-                            onOpenLudoBoard = openActiveLudoBoardAction,
                             onOpenEarnHub = { onSetShowEarnArena(true) },
                             onEditProfile = { showEditProfileDialog = true },
                             onRequestJoin = { pendingJoinMatch = it },
                             onInspectMatch = { inspectedMatch = it },
-                            onPlayLudoMatch = playLudoBoardAction,
                             onSubmitDeposit = onSubmitDeposit,
                             onStartPhonePeCheckout = onStartPhonePeCheckout,
                             onVerifyPhonePeOrder = onVerifyPhonePeOrder,
@@ -592,22 +379,14 @@ fun PlayerDashboardScreen(
                     dailyBonusState = dailyBonusState,
                     activeTasks = activeTasks,
                     myTaskClaims = myTaskClaims,
-                    activeLudoBoards = activeLudoBoards,
-                    ludoBoardByMatchId = ludoBoardByMatchId,
                     initialReferralCode = initialReferralCode,
                     referralDeepLinkTrigger = referralDeepLinkTrigger,
                     isBusy = isBusy,
                     onSelectTab = onSelectTab,
-                    onOpenLudo = { fmt ->
-                        ludoInitialFormat = fmt
-                        onSetShowLudoArena(true)
-                    },
-                    onOpenLudoBoard = openActiveLudoBoardAction,
                     onOpenEarnHub = { onSetShowEarnArena(true) },
                     onEditProfile = { showEditProfileDialog = true },
                     onRequestJoin = { pendingJoinMatch = it },
                     onInspectMatch = { inspectedMatch = it },
-                    onPlayLudoMatch = playLudoBoardAction,
                     onSubmitDeposit = onSubmitDeposit,
                     onStartPhonePeCheckout = onStartPhonePeCheckout,
                     onVerifyPhonePeOrder = onVerifyPhonePeOrder,
@@ -741,14 +520,12 @@ fun PlayerDashboardScreen(
             myRegistration = myRegs.firstOrNull { it.matchId == activeInspectedMatch.id },
             allMyRegistrations = myRegs,
             matchesById = allMatchesById,
-            matchBoards = inspectedBoards,
             onDismiss = { inspectedMatch = null },
             onRequestJoin = {
                 val target = activeInspectedMatch
                 inspectedMatch = null
                 pendingJoinMatch = target
             },
-            onPlayLudoBoard = { myReg -> playLudoBoardAction(activeInspectedMatch, myReg) },
             onCopyFeedback = onCopyFeedback
         )
     }
@@ -783,19 +560,14 @@ private fun PlayerTabContent(
     dailyBonusState: DailyBonusState? = null,
     activeTasks: List<AppTask> = emptyList(),
     myTaskClaims: List<TaskClaim> = emptyList(),
-    activeLudoBoards: List<LudoRoom> = emptyList(),
-    ludoBoardByMatchId: Map<String, LudoRoom> = emptyMap(),
     initialReferralCode: String = "",
     referralDeepLinkTrigger: Int = 0,
     isBusy: Boolean,
     onSelectTab: (PlayerTab) -> Unit,
-    onOpenLudo: (String) -> Unit,
-    onOpenLudoBoard: (LudoRoom) -> Unit = {},
     onOpenEarnHub: () -> Unit = {},
     onEditProfile: () -> Unit,
     onRequestJoin: (TournamentMatch) -> Unit,
     onInspectMatch: (TournamentMatch) -> Unit,
-    onPlayLudoMatch: (TournamentMatch, MatchRegistration) -> Unit = { _, _ -> },
     onSubmitDeposit: (String, String, () -> Unit) -> Unit,
     onStartPhonePeCheckout: ((Long, (String, String) -> Unit, () -> Unit) -> Unit)? = null,
     onVerifyPhonePeOrder: ((String, (String, String) -> Unit) -> Unit)? = null,
@@ -821,17 +593,12 @@ private fun PlayerTabContent(
             adRewardState = adRewardState,
             dailyBonusState = dailyBonusState,
             activeTasks = activeTasks,
-            activeLudoBoards = activeLudoBoards,
-            ludoBoardByMatchId = ludoBoardByMatchId,
             isBusy = isBusy,
             onSelectTab = onSelectTab,
-            onOpenLudo = onOpenLudo,
-            onOpenLudoBoard = onOpenLudoBoard,
             onOpenEarnHub = onOpenEarnHub,
             onEditProfile = onEditProfile,
             onRequestJoin = onRequestJoin,
             onInspectMatch = onInspectMatch,
-            onPlayLudoMatch = onPlayLudoMatch,
             onCopyFeedback = onCopyFeedback,
             modifier = modifier
         )
@@ -977,17 +744,12 @@ private fun TournamentsSection(
     adRewardState: AdRewardState? = null,
     dailyBonusState: DailyBonusState? = null,
     activeTasks: List<AppTask> = emptyList(),
-    activeLudoBoards: List<LudoRoom> = emptyList(),
-    ludoBoardByMatchId: Map<String, LudoRoom> = emptyMap(),
     isBusy: Boolean,
     onSelectTab: (PlayerTab) -> Unit,
-    onOpenLudo: (String) -> Unit,
-    onOpenLudoBoard: (LudoRoom) -> Unit = {},
     onOpenEarnHub: () -> Unit = {},
     onEditProfile: () -> Unit,
     onRequestJoin: (TournamentMatch) -> Unit,
     onInspectMatch: (TournamentMatch) -> Unit,
-    onPlayLudoMatch: (TournamentMatch, MatchRegistration) -> Unit = { _, _ -> },
     onCopyFeedback: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1039,8 +801,6 @@ private fun TournamentsSection(
             adRewardState = adRewardState,
             dailyBonusState = dailyBonusState,
             activeTasks = activeTasks,
-            activeLudoBoards = activeLudoBoards,
-            onOpenLudoBoard = onOpenLudoBoard,
             onOpenArenaFilter = { selection ->
                 feedFilter = when {
                     selection.feed == "Results" -> "Results"
@@ -1054,7 +814,6 @@ private fun TournamentsSection(
                 activeCategoryTitle = selection.title
                 showArenaList = true
             },
-            onOpenLudo = onOpenLudo,
             onOpenEarnHub = onOpenEarnHub,
             onOpenWallet = { onSelectTab(PlayerTab.WALLET) },
             onOpenRefer = { onSelectTab(PlayerTab.REFER) },
@@ -1168,11 +927,9 @@ private fun TournamentsSection(
 
                     is UiState.Success -> {
                         val categoryFiltered = activeFeedState.data.filter { match ->
-                            val isLudoMatch = match.game == GameTitle.LUDO.label
                             val mode = MatchMode.fromRaw(match.matchMode).label
                             val format = TeamFormat.fromRaw(match.teamFormat).label
-                            (!isLudoMatch || (feedFilter == "Ongoing" && onlyJoinedFilter)) &&
-                                (gameFilter == "All" || match.game == gameFilter) &&
+                            (gameFilter == "All" || match.game == gameFilter) &&
                                 (modeFilter == "All" || mode == modeFilter) &&
                                 (formatFilter == "All" || format == formatFilter)
                         }
@@ -1209,12 +966,9 @@ private fun TournamentsSection(
                                     match = match,
                                     alreadyJoined = match.id in joinedIds,
                                     myRegistration = myRegByMatch[match.id],
-                                    ludoBoardRoom = ludoBoardByMatchId[match.id],
-                                    currentUserId = profile.userId,
                                     isBusy = isBusy,
                                     onJoinClick = { onRequestJoin(match) },
-                                    onViewMoreClick = { onInspectMatch(match) },
-                                    onPlayLudoClick = { reg -> onPlayLudoMatch(match, reg) }
+                                    onViewMoreClick = { onInspectMatch(match) }
                                 )
                             }
                         }
@@ -1260,12 +1014,9 @@ internal fun TournamentMatchCard(
     match: TournamentMatch,
     alreadyJoined: Boolean,
     myRegistration: MatchRegistration?,
-    ludoBoardRoom: LudoRoom? = null,
-    currentUserId: String = "",
     isBusy: Boolean,
     onJoinClick: () -> Unit,
-    onViewMoreClick: () -> Unit,
-    onPlayLudoClick: ((MatchRegistration) -> Unit)? = null
+    onViewMoreClick: () -> Unit
 ) {
     val isFull = match.joinedCount >= match.slots
     val slotsRemaining = (match.slots - match.joinedCount).coerceAtLeast(0L)
@@ -1304,13 +1055,8 @@ internal fun TournamentMatchCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    val iconRes = if (match.game == GameTitle.LUDO.label) {
-                        R.drawable.img_tile_ludo
-                    } else {
-                        R.drawable.ic_launcher_art
-                    }
                     Image(
-                        painter = painterResource(id = iconRes),
+                        painter = painterResource(id = R.drawable.ic_launcher_art),
                         contentDescription = match.game,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -1380,50 +1126,6 @@ internal fun TournamentMatchCard(
                     )
                 }
 
-                val cardCompleted = MatchStatus.fromRaw(match.status) == MatchStatus.COMPLETED
-                if (match.game == GameTitle.LUDO.label && alreadyJoined && !cardCompleted && myRegistration != null) {
-                    val boardNum = if (myRegistration.slotNumber > 0L) {
-                        TournamentLudoPairing.boardForSlot(myRegistration.slotNumber, match.slots)
-                    } else 1L
-                    val boardStatus = ludoBoardRoom?.let { LudoRoomStatus.fromRaw(it.status) }
-                    val isParticipant = ludoBoardRoom != null &&
-                        (ludoBoardRoom.hostUid == currentUserId || ludoBoardRoom.guestUid == currentUserId)
-                    val isHost = ludoBoardRoom != null && ludoBoardRoom.hostUid == currentUserId
-                    val isMyTurn = boardStatus == LudoRoomStatus.PLAYING && isParticipant &&
-                        ludoBoardRoom?.turnSlot?.toInt() == (if (isHost) 0 else 1)
-                    val statusMsg = when {
-                        boardStatus == LudoRoomStatus.WAITING && !isParticipant && ludoBoardRoom != null ->
-                            "⚡ ${ludoBoardRoom.hostIgn} is waiting on Board #$boardNum — Tap JOIN BOARD!"
-                        boardStatus == LudoRoomStatus.PLAYING && isMyTurn ->
-                            "🎲 Board #$boardNum is LIVE — YOUR TURN!"
-                        boardStatus == LudoRoomStatus.PLAYING ->
-                            "Board #$boardNum LIVE (${ludoBoardRoom?.hostIgn} vs ${ludoBoardRoom?.guestIgn})"
-                        boardStatus == LudoRoomStatus.WAITING ->
-                            "⏳ Board #$boardNum reserved — opponent joins when they tap PLAY LUDO"
-                        else ->
-                            "Slot #${myRegistration.slotNumber} • Board #$boardNum opens when either player taps PLAY LUDO"
-                    }
-                    val pillColor = when {
-                        (boardStatus == LudoRoomStatus.WAITING && !isParticipant) || isMyTurn -> EmeraldWin
-                        boardStatus == LudoRoomStatus.PLAYING -> BlazeOrange
-                        else -> ContestPurple
-                    }
-                    Surface(
-                        color = pillColor.copy(alpha = 0.12f),
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, pillColor.copy(alpha = 0.45f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = statusMsg,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = pillColor,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
-                    }
-                }
-
                 // Bottom Row: Progress Bar + JOIN / JOINED Button
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1463,30 +1165,10 @@ internal fun TournamentMatchCard(
                     }
 
                     val isCompleted = MatchStatus.fromRaw(match.status) == MatchStatus.COMPLETED
-                    val canPlayInAppLudo = match.game == GameTitle.LUDO.label &&
-                        alreadyJoined &&
-                        !isCompleted &&
-                        myRegistration != null &&
-                        onPlayLudoClick != null
-                    val ludoStatus = ludoBoardRoom?.let { LudoRoomStatus.fromRaw(it.status) }
-                    val isHostOfBoard = ludoBoardRoom != null && ludoBoardRoom.hostUid == currentUserId
-                    val isParticipantOfBoard = ludoBoardRoom != null &&
-                        (ludoBoardRoom.hostUid == currentUserId || ludoBoardRoom.guestUid == currentUserId)
-                    val isMyLudoTurn = ludoStatus == LudoRoomStatus.PLAYING && isParticipantOfBoard &&
-                        ludoBoardRoom?.turnSlot?.toInt() == (if (isHostOfBoard) 0 else 1)
-                    val oppWaitingOnBoard = ludoStatus == LudoRoomStatus.WAITING &&
-                        ludoBoardRoom != null &&
-                        !isParticipantOfBoard
 
                     val actionLabel = when {
                         isCompleted && (myRegistration?.prizeWon ?: 0L) > 0L -> "WON ₹${myRegistration?.prizeWon}"
                         isCompleted -> "RESULTS"
-                        canPlayInAppLudo && oppWaitingOnBoard -> "JOIN BOARD"
-                        canPlayInAppLudo && isMyLudoTurn -> "YOUR TURN"
-                        canPlayInAppLudo && ludoStatus == LudoRoomStatus.PLAYING -> "RESUME"
-                        canPlayInAppLudo && ludoStatus == LudoRoomStatus.WAITING -> "WAITING"
-                        canPlayInAppLudo && ludoStatus == LudoRoomStatus.COMPLETED -> "VIEW BOARD"
-                        canPlayInAppLudo -> "PLAY LUDO"
                         alreadyJoined && myRegistration != null && myRegistration.slotNumber > 0L ->
                             "SLOT #${myRegistration.slotNumber}"
                         alreadyJoined -> "JOINED"
@@ -1494,36 +1176,12 @@ internal fun TournamentMatchCard(
                         else -> "JOIN"
                     }
                     val actionColor = when {
-                        canPlayInAppLudo && (oppWaitingOnBoard || isMyLudoTurn) -> EmeraldWin
-                        canPlayInAppLudo -> BlazeOrange
                         alreadyJoined -> EmeraldWin
                         isCompleted || isFull -> MatchFullSlate
                         else -> ContestPurple
                     }
 
-                    if (canPlayInAppLudo) {
-                        Button(
-                            onClick = { myRegistration?.let { onPlayLudoClick?.invoke(it) } },
-                            enabled = !isBusy,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = actionColor,
-                                contentColor = ArenaWhiteCard
-                            ),
-                            shape = RoundedCornerShape(6.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                            modifier = Modifier
-                                .widthIn(min = 108.dp)
-                                .heightIn(min = 40.dp)
-                                .testTag("join_match_button_${match.id}")
-                        ) {
-                            Text(
-                                text = actionLabel,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    } else if (isFull && !alreadyJoined && !isCompleted) {
+                    if (isFull && !alreadyJoined && !isCompleted) {
                         Button(
                             onClick = onViewMoreClick,
                             enabled = !isBusy,

@@ -530,7 +530,7 @@ fun PlayerEarnHubScreen(
                                         fontWeight = FontWeight.ExtraBold
                                     )
                                     Text(
-                                        text = "Bonus credits work in Ludo & Tournaments",
+                                        text = "Bonus credits work in Tournaments & Matches",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = TextSecondary
                                     )

@@ -21,10 +21,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -47,7 +45,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.firebase.FirebattleRepository
-import com.example.data.firebase.LudoRepository
 import com.example.data.firebase.signOut
 import com.example.data.model.AppMode
 import com.example.data.model.PlayerTab
@@ -69,7 +66,6 @@ import com.example.ui.theme.ArenaObsidian
 import com.example.ui.theme.BlazeOrange
 import com.example.ui.theme.FirebattleTheme
 import com.example.ui.viewmodel.AdminViewModel
-import com.example.ui.viewmodel.LudoViewModel
 import com.example.ui.viewmodel.PlayerViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -83,7 +79,6 @@ class MainActivity : ComponentActivity() {
     private var referralDeepLinkTrigger by mutableIntStateOf(0)
     private var deepLinkPhonePeOrderId by mutableStateOf("")
     private var openAdminDepositsSignal by mutableIntStateOf(0)
-    private var openAdminLudoSignal by mutableIntStateOf(0)
     private var openRoomAlertsSignal by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -107,9 +102,6 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(AdminNotificationHelper.EXTRA_OPEN_ADMIN_DEPOSITS, false) == true) {
             openAdminDepositsSignal += 1
         }
-        if (intent?.getBooleanExtra(AdminNotificationHelper.EXTRA_OPEN_ADMIN_LUDO, false) == true) {
-            openAdminLudoSignal += 1
-        }
         if (intent?.getBooleanExtra(EXTRA_OPEN_ROOM_ALERTS, false) == true) {
             openRoomAlertsSignal += 1
         }
@@ -120,7 +112,6 @@ class MainActivity : ComponentActivity() {
                     referralDeepLinkTrigger = referralDeepLinkTrigger,
                     phonePeReturnOrderId = deepLinkPhonePeOrderId,
                     openAdminDepositsSignal = openAdminDepositsSignal,
-                    openAdminLudoSignal = openAdminLudoSignal,
                     openRoomAlertsSignal = openRoomAlertsSignal,
                     onConsumeReferralDeepLink = {
                         prefs.edit().remove("pending_referral_code").apply()
@@ -128,7 +119,6 @@ class MainActivity : ComponentActivity() {
                     },
                     onConsumePhonePeReturnOrder = { deepLinkPhonePeOrderId = "" },
                     onConsumeOpenAdminDeposits = { openAdminDepositsSignal = 0 },
-                    onConsumeOpenAdminLudo = { openAdminLudoSignal = 0 },
                     onConsumeOpenRoomAlerts = { openRoomAlertsSignal = 0 }
                 )
             }
@@ -153,9 +143,6 @@ class MainActivity : ComponentActivity() {
         }
         if (intent.getBooleanExtra(AdminNotificationHelper.EXTRA_OPEN_ADMIN_DEPOSITS, false)) {
             openAdminDepositsSignal += 1
-        }
-        if (intent.getBooleanExtra(AdminNotificationHelper.EXTRA_OPEN_ADMIN_LUDO, false)) {
-            openAdminLudoSignal += 1
         }
         if (intent.getBooleanExtra(EXTRA_OPEN_ROOM_ALERTS, false)) {
             openRoomAlertsSignal += 1
@@ -221,12 +208,10 @@ fun AppContent(
     referralDeepLinkTrigger: Int = 0,
     phonePeReturnOrderId: String = "",
     openAdminDepositsSignal: Int = 0,
-    openAdminLudoSignal: Int = 0,
     openRoomAlertsSignal: Int = 0,
     onConsumeReferralDeepLink: () -> Unit = {},
     onConsumePhonePeReturnOrder: () -> Unit = {},
     onConsumeOpenAdminDeposits: () -> Unit = {},
-    onConsumeOpenAdminLudo: () -> Unit = {},
     onConsumeOpenRoomAlerts: () -> Unit = {}
 ) {
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
@@ -254,12 +239,10 @@ fun AppContent(
                 referralDeepLinkTrigger = referralDeepLinkTrigger,
                 phonePeReturnOrderId = phonePeReturnOrderId,
                 openAdminDepositsSignal = openAdminDepositsSignal,
-                openAdminLudoSignal = openAdminLudoSignal,
                 openRoomAlertsSignal = openRoomAlertsSignal,
                 onConsumeReferralDeepLink = onConsumeReferralDeepLink,
                 onConsumePhonePeReturnOrder = onConsumePhonePeReturnOrder,
                 onConsumeOpenAdminDeposits = onConsumeOpenAdminDeposits,
-                onConsumeOpenAdminLudo = onConsumeOpenAdminLudo,
                 onConsumeOpenRoomAlerts = onConsumeOpenRoomAlerts
             )
         }
@@ -275,12 +258,10 @@ private fun AuthenticatedArenaShell(
     referralDeepLinkTrigger: Int = 0,
     phonePeReturnOrderId: String = "",
     openAdminDepositsSignal: Int = 0,
-    openAdminLudoSignal: Int = 0,
     openRoomAlertsSignal: Int = 0,
     onConsumeReferralDeepLink: () -> Unit = {},
     onConsumePhonePeReturnOrder: () -> Unit = {},
     onConsumeOpenAdminDeposits: () -> Unit = {},
-    onConsumeOpenAdminLudo: () -> Unit = {},
     onConsumeOpenRoomAlerts: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -298,20 +279,6 @@ private fun AuthenticatedArenaShell(
                 val databaseId = app.getString(R.string.firestore_database_id)
                 val db = FirebaseFirestore.getInstance(databaseId)
                 PlayerViewModel(FirebattleRepository(db), currentUserId)
-            }
-        }
-    )
-
-    val ludoViewModel: LudoViewModel = viewModel(
-        key = "ludo_$currentUserId",
-        factory = viewModelFactory {
-            initializer {
-                val app = checkNotNull(this[APPLICATION_KEY]) {
-                    "APPLICATION_KEY missing from CreationExtras"
-                }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
-                LudoViewModel(LudoRepository(db), currentUserId)
             }
         }
     )
@@ -334,11 +301,9 @@ private fun AuthenticatedArenaShell(
 
     var currentMode by rememberSaveable { mutableStateOf(AppMode.PLAYER) }
     var selectedPlayerTab by rememberSaveable { mutableStateOf(PlayerTab.TOURNAMENTS) }
-    var showLudoArena by rememberSaveable { mutableStateOf(false) }
     var showEarnArena by rememberSaveable { mutableStateOf(false) }
     var alertsDialogTrigger by rememberSaveable { mutableStateOf(0) }
     var adminDepositsTabTrigger by rememberSaveable { mutableIntStateOf(0) }
-    var adminLudoTabTrigger by rememberSaveable { mutableIntStateOf(0) }
     var askedNotificationPermission by rememberSaveable { mutableStateOf(false) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -455,64 +420,6 @@ private fun AuthenticatedArenaShell(
         }
     }
 
-    LaunchedEffect(isAdmin, currentUserId) {
-        if (!isAdmin) return@LaunchedEffect
-        var initialSnapshotHandled = false
-        val knownWaitingRoomIds = mutableSetOf<String>()
-        ludoViewModel.waitingRoomsState.collect { uiState ->
-            val rooms = (uiState as? UiState.Success)?.data ?: return@collect
-            val playerTables = rooms.filter { !it.isTournamentBoard && it.hostUid != currentUserId }
-            if (!initialSnapshotHandled) {
-                initialSnapshotHandled = true
-                knownWaitingRoomIds.addAll(playerTables.map { it.id })
-                AdminNotificationHelper.markLudoSeenQuietly(context, playerTables.map { it.id })
-            } else {
-                val newlyOpened = playerTables.filter { it.id.isNotBlank() && it.id !in knownWaitingRoomIds }
-                playerTables.forEach { if (it.id.isNotBlank()) knownWaitingRoomIds.add(it.id) }
-                newlyOpened.forEach { room ->
-                    AdminNotificationHelper.showLudoJoinAlert(
-                        context = context,
-                        roomId = room.id,
-                        hostIgn = room.hostIgn,
-                        entry = room.entry,
-                        prizePool = room.prizePool,
-                        roomCode = room.roomCode
-                    )
-                    scope.launch {
-                        val action = snackbarHostState.showSnackbar(
-                            message = "🎲 ${room.hostIgn.ifBlank { "Player" }} joined ₹${room.entry} Ludo! (Code ${room.roomCode})",
-                            actionLabel = "JOIN",
-                            withDismissAction = true,
-                            duration = SnackbarDuration.Long
-                        )
-                        if (action == SnackbarResult.ActionPerformed) {
-                            val adminProfile = (profileState as? UiState.Success)?.data
-                            when {
-                                adminProfile == null -> {
-                                    currentMode = AppMode.PLAYER
-                                    snackbarHostState.showSnackbar("Complete your player profile once so you can join Ludo tables.")
-                                }
-                                adminProfile.wallet < room.entry -> {
-                                    currentMode = AppMode.ADMIN
-                                    adminLudoTabTrigger += 1
-                                    snackbarHostState.showSnackbar(
-                                        "Wallet ₹${adminProfile.wallet} is below ₹${room.entry}. Top up your balance in Players tab!"
-                                    )
-                                }
-                                else -> {
-                                    ludoViewModel.joinRoom(room.id, adminProfile)
-                                    currentMode = AppMode.PLAYER
-                                    selectedPlayerTab = PlayerTab.TOURNAMENTS
-                                    showLudoArena = true
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     LaunchedEffect(isAdmin, openAdminDepositsSignal) {
         if (isAdmin && openAdminDepositsSignal > 0) {
             currentMode = AppMode.ADMIN
@@ -521,18 +428,9 @@ private fun AuthenticatedArenaShell(
         }
     }
 
-    LaunchedEffect(isAdmin, openAdminLudoSignal) {
-        if (isAdmin && openAdminLudoSignal > 0) {
-            currentMode = AppMode.ADMIN
-            adminLudoTabTrigger += 1
-            onConsumeOpenAdminLudo()
-        }
-    }
-
     LaunchedEffect(openRoomAlertsSignal) {
         if (openRoomAlertsSignal > 0) {
             currentMode = AppMode.PLAYER
-            showLudoArena = false
             showEarnArena = false
             selectedPlayerTab = PlayerTab.TOURNAMENTS
             alertsDialogTrigger += 1
@@ -542,12 +440,6 @@ private fun AuthenticatedArenaShell(
 
     LaunchedEffect(playerViewModel) {
         playerViewModel.events.collect { msg ->
-            snackbarHostState.showSnackbar(msg)
-        }
-    }
-
-    LaunchedEffect(ludoViewModel) {
-        ludoViewModel.events.collect { msg ->
             snackbarHostState.showSnackbar(msg)
         }
     }
@@ -576,7 +468,6 @@ private fun AuthenticatedArenaShell(
         val prof = loadedProfile ?: return@LaunchedEffect
         if (referralDeepLinkTrigger > 0 || prof.referredByCode.isBlank()) {
             currentMode = AppMode.PLAYER
-            showLudoArena = false
             showEarnArena = false
             selectedPlayerTab = PlayerTab.REFER
             when {
@@ -705,7 +596,7 @@ private fun AuthenticatedArenaShell(
                     snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                     topBar = {
                         val hideTopBar = currentMode == AppMode.PLAYER &&
-                            (selectedPlayerTab == PlayerTab.WALLET || showEarnArena || (selectedPlayerTab == PlayerTab.TOURNAMENTS && showLudoArena))
+                            (selectedPlayerTab == PlayerTab.WALLET || showEarnArena)
                         if (!hideTopBar) {
                             FirebattleTopBar(
                                 currentMode = currentMode,
@@ -735,7 +626,7 @@ private fun AuthenticatedArenaShell(
                                         }
                                         val databaseId = app.getString(R.string.firestore_database_id)
                                         val db = FirebaseFirestore.getInstance(databaseId)
-                                        AdminViewModel(FirebattleRepository(db), currentUserId, LudoRepository(db))
+                                        AdminViewModel(FirebattleRepository(db), currentUserId)
                                     }
                                 }
                             )
@@ -748,9 +639,6 @@ private fun AuthenticatedArenaShell(
 
                             val allMatches by adminViewModel.allMatchesState.collectAsStateWithLifecycle()
                             val regsByMatch by adminViewModel.registrationsByMatchState.collectAsStateWithLifecycle()
-                            val tournamentBoardsByMatch by adminViewModel.tournamentBoardsByMatchState.collectAsStateWithLifecycle()
-                            val waitingLudoRooms by adminViewModel.waitingLudoRoomsState.collectAsStateWithLifecycle()
-                            val activeAdminLudoRooms by adminViewModel.activeAdminLudoRoomsState.collectAsStateWithLifecycle()
                             val allDeposits by adminViewModel.allDepositsState.collectAsStateWithLifecycle()
                             val allWithdrawals by adminViewModel.allWithdrawalsState.collectAsStateWithLifecycle()
                             val ownerPayouts by adminViewModel.ownerPayoutsState.collectAsStateWithLifecycle()
@@ -767,9 +655,6 @@ private fun AuthenticatedArenaShell(
                             AdminDashboardScreen(
                                 matchesState = allMatches,
                                 registrationsState = regsByMatch,
-                                tournamentBoardsByMatch = tournamentBoardsByMatch,
-                                waitingLudoRooms = waitingLudoRooms,
-                                activeAdminLudoRooms = activeAdminLudoRooms,
                                 depositsState = allDeposits,
                                 withdrawalsState = allWithdrawals,
                                 ownerPayoutsState = ownerPayouts,
@@ -783,40 +668,8 @@ private fun AuthenticatedArenaShell(
                                 dailyBonusStatesState = allDailyBonusStates,
                                 isBusy = adminBusy,
                                 openDepositsTrigger = adminDepositsTabTrigger,
-                                openLudoTrigger = adminLudoTabTrigger,
                                 onBackToPlayer = { currentMode = AppMode.PLAYER },
                                 onRefreshApkDownloads = { adminViewModel.refreshApkDownloadCount() },
-                                onJoinLudoTable = { room ->
-                                    when {
-                                        profile == null -> {
-                                            currentMode = AppMode.PLAYER
-                                            scope.launch {
-                                                snackbarHostState.showSnackbar("Complete your player profile once so you can join Ludo tables.")
-                                            }
-                                        }
-                                        profile.wallet < room.entry -> {
-                                            scope.launch {
-                                                snackbarHostState.showSnackbar(
-                                                    "Your Admin player wallet is ₹${profile.wallet} (need ₹${room.entry}). Add balance in Players tab!"
-                                                )
-                                            }
-                                        }
-                                        else -> {
-                                            ludoViewModel.joinRoom(room.id, profile)
-                                            currentMode = AppMode.PLAYER
-                                            selectedPlayerTab = PlayerTab.TOURNAMENTS
-                                            showEarnArena = false
-                                            showLudoArena = true
-                                        }
-                                    }
-                                },
-                                onResumeLudoTable = { room ->
-                                    ludoViewModel.openOnlineRoom(room.id)
-                                    currentMode = AppMode.PLAYER
-                                    selectedPlayerTab = PlayerTab.TOURNAMENTS
-                                    showEarnArena = false
-                                    showLudoArena = true
-                                },
                                 onCreateMatch = { title, game, matchMode, teamFormat, time, mapName, entry, perKill, prize, slots, rules, onSuccess ->
                                     adminViewModel.createMatch(
                                         title = title,
@@ -917,9 +770,6 @@ private fun AuthenticatedArenaShell(
                                 dailyBonusState = (dailyBonusState as? UiState.Success)?.data,
                                 activeTasks = (activeTasksState as? UiState.Success)?.data.orEmpty(),
                                 myTaskClaims = (myTaskClaimsState as? UiState.Success)?.data.orEmpty(),
-                                ludoViewModel = ludoViewModel,
-                                showLudoArena = showLudoArena,
-                                onSetShowLudoArena = { showLudoArena = it },
                                 showEarnArena = showEarnArena,
                                 onSetShowEarnArena = { showEarnArena = it },
                                 selectedTab = selectedPlayerTab,

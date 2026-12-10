@@ -54,13 +54,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.GameTitle
-import com.example.data.model.LudoRoom
-import com.example.data.model.LudoRoomStatus
 import com.example.data.model.MatchMode
 import com.example.data.model.MatchRegistration
 import com.example.data.model.MatchStatus
 import com.example.data.model.TeamFormat
-import com.example.data.model.TournamentLudoPairing
 import com.example.data.model.TournamentMatch
 import com.example.data.model.defaultRulesForGame
 import com.example.ui.components.StatusBadge
@@ -70,7 +67,6 @@ import com.example.ui.theme.ArenaSlateDark
 import com.example.ui.theme.ArenaSlateSurface
 import com.example.ui.theme.BlazeOrange
 import com.example.ui.theme.BlazeOrangeContainer
-import com.example.ui.theme.CoinGold
 import com.example.ui.theme.CrimsonReject
 import com.example.ui.theme.EmeraldWin
 import com.example.ui.theme.EmeraldWinContainer
@@ -130,10 +126,6 @@ fun CreateTournamentCard(
     )
 
     val presets = listOf(
-        MatchQuickPreset("Ludo 1vs1", GameTitle.LUDO, MatchMode.LUDO, TeamFormat.ONE_VS_ONE, "20", "36", "0", "2", "Classic Board"),
-        MatchQuickPreset("Ludo 2vs2", GameTitle.LUDO, MatchMode.LUDO, TeamFormat.TWO_VS_TWO, "20", "72", "0", "4", "Classic Board"),
-        MatchQuickPreset("Ludo 3vs3", GameTitle.LUDO, MatchMode.LUDO, TeamFormat.THREE_VS_THREE, "20", "108", "0", "6", "Classic Board"),
-        MatchQuickPreset("Ludo 4vs4", GameTitle.LUDO, MatchMode.LUDO, TeamFormat.FOUR_VS_FOUR, "20", "144", "0", "8", "Classic Board"),
         MatchQuickPreset("1vs1 Lone Wolf", null, MatchMode.LONE_WOLF, TeamFormat.ONE_VS_ONE, "50", "80", "0", "2", "Iron Cage"),
         MatchQuickPreset("2vs2 CS Duo", null, MatchMode.CLASH_SQUAD, TeamFormat.TWO_VS_TWO, "50", "160", "0", "4", "Bermuda CS"),
         MatchQuickPreset("4vs4 CS Squad", null, MatchMode.CLASH_SQUAD, TeamFormat.FOUR_VS_FOUR, "50", "320", "10", "8", "Kalahari CS"),
@@ -158,7 +150,7 @@ fun CreateTournamentCard(
             )
 
             Text(
-                text = "Quick Mode & Profit Presets (Ludo 1v1-4v4 / FF / BGMI)",
+                text = "Quick Mode & Profit Presets (FF MAX / BGMI)",
                 style = MaterialTheme.typography.labelSmall,
                 color = TextSecondary
             )
@@ -177,8 +169,7 @@ fun CreateTournamentCard(
                         selected = isSelected,
                         onClick = {
                             val prevDefault = defaultRulesForGame(selectedGame)
-                            val nextGame = preset.game?.label
-                                ?: if (selectedGame == GameTitle.LUDO.label) GameTitle.FREE_FIRE_MAX.label else selectedGame
+                            val nextGame = preset.game?.label ?: selectedGame
                             selectedGame = nextGame
                             selectedMode = preset.mode.label
                             selectedFormat = preset.format.label
@@ -243,22 +234,9 @@ fun CreateTournamentCard(
                                     }
                                 }
                                 MatchMode.CUSTOM -> {
-                                    if (mapName.isBlank() || mapName == "Iron Cage" || mapName == "Classic Board") {
+                                    if (mapName.isBlank() || mapName == "Iron Cage") {
                                         mapName = if (selectedGame == GameTitle.BGMI.label) "Erangel" else "Bermuda"
                                     }
-                                }
-                                MatchMode.LUDO -> {
-                                    val prevDefault = defaultRulesForGame(selectedGame)
-                                    selectedGame = GameTitle.LUDO.label
-                                    if (rulesText.isBlank() || rulesText == prevDefault) {
-                                        rulesText = defaultRulesForGame(GameTitle.LUDO.label)
-                                    }
-                                    if (selectedFormat == TeamFormat.FULL_MAP.label) {
-                                        selectedFormat = TeamFormat.ONE_VS_ONE.label
-                                        slots = TeamFormat.ONE_VS_ONE.defaultSlots.toString()
-                                    }
-                                    mapName = "Classic Board"
-                                    if (perKill.isBlank()) perKill = "0"
                                 }
                             }
                         },
@@ -343,17 +321,6 @@ fun CreateTournamentCard(
                             onClick = {
                                 val prevDefault = defaultRulesForGame(selectedGame)
                                 selectedGame = gameOption.label
-                                if (gameOption == GameTitle.LUDO) {
-                                    selectedMode = MatchMode.LUDO.label
-                                    if (selectedFormat == TeamFormat.FULL_MAP.label) {
-                                        selectedFormat = TeamFormat.ONE_VS_ONE.label
-                                        slots = TeamFormat.ONE_VS_ONE.defaultSlots.toString()
-                                    }
-                                    mapName = "Classic Board"
-                                } else if (selectedMode == MatchMode.LUDO.label) {
-                                    selectedMode = MatchMode.CUSTOM.label
-                                    mapName = if (gameOption == GameTitle.BGMI) "Erangel" else "Bermuda"
-                                }
                                 if (rulesText.isBlank() || rulesText == prevDefault) {
                                     rulesText = defaultRulesForGame(gameOption.label)
                                 }
@@ -498,23 +465,6 @@ fun CreateTournamentCard(
                     .testTag("admin_match_rules_input")
             )
 
-            if (selectedGame == GameTitle.LUDO.label) {
-                Surface(
-                    color = EmeraldWinContainer,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, EmeraldWin.copy(alpha = 0.55f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "🎲 In-App Ludo Mode: Players join $selectedFormat slots and play Ludo directly inside our app — no external Room ID or Password needed!",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = EmeraldWin,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(12.dp)
-                    )
-                }
-            }
-
             Button(
                 onClick = {
                     onCreateMatch(
@@ -560,7 +510,6 @@ fun CreateTournamentCard(
 fun AdminMatchCard(
     match: TournamentMatch,
     joinedPlayers: List<MatchRegistration>,
-    ludoBoards: List<LudoRoom> = emptyList(),
     isBusy: Boolean,
     onUpdateRoom: (roomId: String, roomPass: String) -> Unit,
     onToggleStatus: () -> Unit,
@@ -571,7 +520,6 @@ fun AdminMatchCard(
     var roomPass by rememberSaveable(match.id, match.roomPass) { mutableStateOf(match.roomPass) }
     val resolvedMode = MatchMode.fromRaw(match.matchMode).label
     val resolvedFormat = TeamFormat.fromRaw(match.teamFormat).label
-    val isLudoTournament = match.game == GameTitle.LUDO.label
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = EmeraldWin,
@@ -680,137 +628,54 @@ fun AdminMatchCard(
                 }
             }
 
-            if (isLudoTournament) {
-                val boardCount = TournamentLudoPairing.boardCount(match.slots)
-                val teamHalf = TournamentLudoPairing.teamHalf(match.slots).toInt()
-                val boardByNum = remember(ludoBoards) { ludoBoards.associateBy { it.boardNumber.toInt() } }
-                Surface(
-                    color = ArenaObsidian,
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = roomId,
+                    onValueChange = { roomId = it.take(40) },
+                    label = { Text("Room ID") },
+                    singleLine = true,
+                    colors = fieldColors,
                     shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, EmeraldWin.copy(alpha = 0.45f)),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = roomPass,
+                    onValueChange = { roomPass = it.take(40) },
+                    label = { Text("Room Pass") },
+                    singleLine = true,
+                    colors = fieldColors,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { onUpdateRoom(roomId, roomPass) },
+                    enabled = !isBusy,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = EmeraldWin,
+                        contentColor = ArenaObsidian
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "In-App Ludo Boards ($boardCount Auto-Paired Board${if (boardCount > 1) "s" else ""})",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = EmeraldWin,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "No Room ID needed — players open their paired 15×15 board right inside Firebattle.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondary
-                        )
-                        for (b in 1..boardCount) {
-                            val room = boardByNum[b]
-                            val st = room?.let { LudoRoomStatus.fromRaw(it.status) }
-                            val statusLabel = when {
-                                st == LudoRoomStatus.COMPLETED && room.winnerIgn.isNotBlank() ->
-                                    "🏆 ${room.winnerIgn} Won"
-                                st == LudoRoomStatus.PLAYING ->
-                                    "Playing: ${room.hostIgn} vs ${room.guestIgn}"
-                                st == LudoRoomStatus.WAITING ->
-                                    "Waiting: ${room.hostIgn} ready"
-                                else -> "Not Started Yet"
-                            }
-                            val statusColor = when (st) {
-                                LudoRoomStatus.COMPLETED -> EmeraldWin
-                                LudoRoomStatus.PLAYING -> BlazeOrange
-                                LudoRoomStatus.WAITING -> CoinGold
-                                else -> TextSecondary
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Board #$b (Slot #$b vs #${b + teamHalf})",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextPrimary,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = statusLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = statusColor,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
+                    Text("UPDATE ROOM", fontWeight = FontWeight.Bold)
                 }
+
                 OutlinedButton(
                     onClick = onToggleStatus,
                     enabled = !isBusy,
                     border = BorderStroke(1.dp, ArenaSlateBorder),
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Text(
-                        text = if (MatchStatus.fromRaw(match.status) == MatchStatus.LIVE) "Mark Completed" else "Reopen Match",
-                        color = TextPrimary,
-                        fontWeight = FontWeight.SemiBold
+                        text = if (MatchStatus.fromRaw(match.status) == MatchStatus.LIVE) "Complete" else "Reopen",
+                        color = TextPrimary
                     )
-                }
-            } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = roomId,
-                        onValueChange = { roomId = it.take(40) },
-                        label = { Text("Room ID") },
-                        singleLine = true,
-                        colors = fieldColors,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = roomPass,
-                        onValueChange = { roomPass = it.take(40) },
-                        label = { Text("Room Pass") },
-                        singleLine = true,
-                        colors = fieldColors,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { onUpdateRoom(roomId, roomPass) },
-                        enabled = !isBusy,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = EmeraldWin,
-                            contentColor = ArenaObsidian
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                    ) {
-                        Text("UPDATE ROOM", fontWeight = FontWeight.Bold)
-                    }
-
-                    OutlinedButton(
-                        onClick = onToggleStatus,
-                        enabled = !isBusy,
-                        border = BorderStroke(1.dp, ArenaSlateBorder),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.heightIn(min = 48.dp)
-                    ) {
-                        Text(
-                            text = if (MatchStatus.fromRaw(match.status) == MatchStatus.LIVE) "Complete" else "Reopen",
-                            color = TextPrimary
-                        )
-                    }
                 }
             }
 
@@ -909,17 +774,6 @@ fun AdminMatchCard(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = TextSecondary
                                     )
-                                    val wonBoard = if (isLudoTournament) {
-                                        ludoBoards.firstOrNull { it.winnerUid == reg.userId }
-                                    } else null
-                                    if (wonBoard != null && reg.prizeWon == 0L) {
-                                        Text(
-                                            text = "🏆 Won Board #${wonBoard.boardNumber} In-App — Ready to Pay",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = CoinGold,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
                                     if (reg.prizeWon > 0L) {
                                         Text(
                                             text = buildString {

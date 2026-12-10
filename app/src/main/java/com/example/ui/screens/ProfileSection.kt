@@ -423,7 +423,7 @@ fun ProfileSection(
                     } else {
                         "https://firebattle-esports-k62s.vercel.app"
                     }
-                    val shareBody = "Join me on FIRE BETAL Esports & Ludo Tournaments! Download & join using my invite link: $inviteUrl"
+                    val shareBody = "Join me on FIRE BETAL Esports Tournaments! Download & join using my invite link: $inviteUrl"
                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
                         putExtra(Intent.EXTRA_SUBJECT, "Join FIRE BETAL Tournaments")
@@ -508,8 +508,7 @@ fun ProfileSection(
                 title = "Frequently Asked Questions",
                 body = "1. How do I join a match?\nAdd balance in My Wallet, select a tournament, pick your open slot, and confirm your IGN & Game UID.\n\n" +
                     "2. When will I receive Room ID & Password?\nRoom ID & Password appear in Notifications and on your match card 10 minutes before match time.\n\n" +
-                    "3. How do Ludo Tournament boards work?\nBook your 1v1, 2v2, 3v3, or 4v4 Ludo slot and tap PLAY LUDO anytime. Your paired board starts live as soon as your opponent joins.\n\n" +
-                    "4. How fast are Withdrawals?\nMinimum withdrawal is ₹${settings.minWithdrawal}. Verified payouts are settled directly to your UPI ID.",
+                    "3. How fast are Withdrawals?\nMinimum withdrawal is ₹${settings.minWithdrawal}. Verified payouts are settled directly to your UPI ID.",
                 onDismiss = { activeDialog = null }
             )
         }
@@ -517,7 +516,7 @@ fun ProfileSection(
         ProfileDialogType.ABOUT_US -> {
             ProfileInfoDialog(
                 title = "About FIRE BETAL",
-                body = "FIRE BETAL is a competitive mobile esports & skill Ludo tournament arena built for BGMI, Free Fire MAX, Clash Squad, Lone Wolf, and live 15×15 Ludo players.\n\n" +
+                body = "FIRE BETAL is a competitive mobile esports tournament arena built for BGMI, Free Fire MAX, Clash Squad, and Lone Wolf players.\n\n" +
                     "Book verified match slots, track kill & win rewards transparently, and play fair skill contests with instant wallet settlement.",
                 onDismiss = { activeDialog = null }
             )
@@ -538,7 +537,7 @@ fun ProfileSection(
                 title = "Terms & Conditions",
                 body = "• Fair Play Policy: Cheating, hacks, teaming in Solo, or emulator spoofing leads to immediate disqualification and prize forfeiture.\n\n" +
                     "• Correct IGN & UID: Always enter your exact in-game ID before joining. Wrong IDs cannot be verified for kill/win payouts.\n\n" +
-                    "• Forfeits & No-Show: Leaving a live Ludo board or missing match room timing counts as a forfeit.",
+                    "• Forfeits & No-Show: Missing match room timing or sitting in a wrong slot counts as a forfeit.",
                 onDismiss = { activeDialog = null }
             )
         }

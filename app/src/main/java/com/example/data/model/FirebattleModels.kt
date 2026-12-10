@@ -35,8 +35,7 @@ enum class AdminTab {
 
 enum class GameTitle(val label: String) {
     FREE_FIRE_MAX("Free Fire MAX"),
-    BGMI("BGMI"),
-    LUDO("Ludo");
+    BGMI("BGMI");
 
     companion object {
         fun fromRaw(raw: String?): GameTitle =
@@ -57,8 +56,7 @@ enum class MatchStatus(val wireValue: String) {
 enum class MatchMode(val label: String) {
     CUSTOM("Custom"),
     CLASH_SQUAD("Clash Squad"),
-    LONE_WOLF("Lone Wolf"),
-    LUDO("Ludo");
+    LONE_WOLF("Lone Wolf");
 
     companion object {
         fun fromRaw(raw: String?): MatchMode =
@@ -380,12 +378,8 @@ const val DEFAULT_FF_RULES_TEXT =
 const val DEFAULT_BGMI_RULES_TEXT =
     "+ID LEVEL 30+ ALLOWED\n+MOBILE FAIR PLAY ALLOWED\n-EMULATOR / GFX BAN\n-TEAMING NOT ALLOWED\n-HACK / CONFIG BAN\n-IDP SHARE NOT ALLOWED"
 
-const val DEFAULT_LUDO_RULES_TEXT =
-    "+OFFICIAL LUDO ROOM / IN-APP FAIR PLAY\n+JOIN SLOT BEFORE MATCH TIME\n-NO MOD APK OR EMULATOR\n-NO WRONG SLOT BOOKING\n-ROOM CODE SHARE NOT ALLOWED"
-
 fun defaultRulesForGame(game: String): String = when (game) {
     GameTitle.BGMI.label -> DEFAULT_BGMI_RULES_TEXT
-    GameTitle.LUDO.label -> DEFAULT_LUDO_RULES_TEXT
     else -> DEFAULT_FF_RULES_TEXT
 }
 

@@ -140,7 +140,7 @@ fun InstallEarnTasksCard(
                             fontWeight = FontWeight.ExtraBold
                         )
                         Text(
-                            text = "Install & register partner apps for Bonus cash (Ludo & Matches).",
+                            text = "Install & register partner apps for Bonus cash (Tournaments & Matches).",
                             style = MaterialTheme.typography.labelSmall,
                             color = mutedColor
                         )
@@ -466,7 +466,7 @@ private fun TaskProofSubmitDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Reward: ₹${task.rewardBonus} Bonus (usable for Ludo & Tournaments after Admin verification)",
+                        text = "Reward: ₹${task.rewardBonus} Bonus (usable for Tournaments & Matches after Admin verification)",
                         style = MaterialTheme.typography.labelSmall,
                         color = EmeraldWin,
                         fontWeight = FontWeight.SemiBold,

@@ -73,8 +73,6 @@ import com.example.data.model.AdRewardState
 import com.example.data.model.AppSettings
 import com.example.data.model.AppTask
 import com.example.data.model.DailyBonusState
-import com.example.data.model.GameTitle
-import com.example.data.model.LudoRoom
 import com.example.data.model.MatchRegistration
 import com.example.data.model.TaskClaim
 import com.example.data.model.TournamentMatch
@@ -116,8 +114,7 @@ private data class PromoSlide(
     val tag: String,
     val headline: String,
     val actionSelection: ArenaFilterSelection? = null,
-    val openReferTab: Boolean = false,
-    val openLudoArena: Boolean = false
+    val openReferTab: Boolean = false
 )
 
 @Composable
@@ -131,10 +128,7 @@ fun PlayerHomeArenaSection(
     adRewardState: AdRewardState? = null,
     dailyBonusState: DailyBonusState? = null,
     activeTasks: List<AppTask> = emptyList(),
-    activeLudoBoards: List<LudoRoom> = emptyList(),
-    onOpenLudoBoard: (LudoRoom) -> Unit = {},
     onOpenArenaFilter: (ArenaFilterSelection) -> Unit,
-    onOpenLudo: (String) -> Unit = {},
     onOpenEarnHub: () -> Unit = {},
     onOpenWallet: () -> Unit,
     onOpenRefer: () -> Unit,
@@ -146,15 +140,6 @@ fun PlayerHomeArenaSection(
     var showTopPlayersDialog by rememberSaveable { mutableStateOf(false) }
     var showContactDialog by rememberSaveable { mutableStateOf(false) }
 
-    val esportLiveMatches = remember(liveMatches) {
-        liveMatches.filter { it.game != GameTitle.LUDO.label }
-    }
-    val ludoLiveMatches = remember(liveMatches) {
-        liveMatches.filter { it.game == GameTitle.LUDO.label }
-    }
-    val esportCompletedMatches = remember(completedMatches) {
-        completedMatches.filter { it.game != GameTitle.LUDO.label }
-    }
     val ongoingJoinedCount = remember(liveMatches, joinedIds) {
         liveMatches.count { it.id in joinedIds && it.roomId.isNotBlank() }
     }
@@ -175,12 +160,6 @@ fun PlayerHomeArenaSection(
                 tag = "INSTANT ROOM ID",
                 headline = "1vs1, 2vs2 & 4vs4 Quick Cash Contests",
                 actionSelection = ArenaFilterSelection(mode = "Clash Squad", title = "Clash Squad")
-            ),
-            PromoSlide(
-                imageRes = R.drawable.img_tile_ludo,
-                tag = "SEPARATE LUDO SLOTS",
-                headline = "Book 1vs1, 2vs2, 3vs3 & 4vs4 Ludo Tournament Slots",
-                openLudoArena = true
             ),
             PromoSlide(
                 imageRes = R.drawable.img_trophy_banner,
@@ -310,16 +289,6 @@ fun PlayerHomeArenaSection(
             }
         }
 
-        if (activeLudoBoards.isNotEmpty()) {
-            item {
-                ActiveLudoBoardsBanner(
-                    boards = activeLudoBoards,
-                    currentUserId = profile.userId,
-                    onOpenBoard = onOpenLudoBoard
-                )
-            }
-        }
-
         // 2. Account Details (4 circular bright orange quick actions)
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -383,7 +352,6 @@ fun PlayerHomeArenaSection(
                 slides = promoSlides,
                 onSlideClick = { slide ->
                     when {
-                        slide.openLudoArena -> onOpenLudo("All")
                         slide.openReferTab -> onOpenRefer()
                         slide.actionSelection != null -> onOpenArenaFilter(slide.actionSelection)
                     }
@@ -406,13 +374,13 @@ fun PlayerHomeArenaSection(
                 ) {
                     MyContestTile(
                         label = "Upcoming",
-                        badgeCount = esportLiveMatches.size,
+                        badgeCount = liveMatches.size,
                         testTag = "contest_upcoming_card",
                         onClick = {
                             onOpenArenaFilter(
                                 ArenaFilterSelection(
                                     feed = "Live",
-                                    title = "Upcoming Matches (${esportLiveMatches.size})"
+                                    title = "Upcoming Matches (${liveMatches.size})"
                                 )
                             )
                         },
@@ -435,7 +403,7 @@ fun PlayerHomeArenaSection(
                     )
                     MyContestTile(
                         label = "Completed",
-                        badgeCount = esportCompletedMatches.size,
+                        badgeCount = completedMatches.size,
                         testTag = "contest_completed_card",
                         onClick = {
                             onOpenArenaFilter(
@@ -447,125 +415,6 @@ fun PlayerHomeArenaSection(
                         },
                         modifier = Modifier.weight(1f)
                     )
-                }
-            }
-        }
-
-        // 4b. Dedicated Firebattle Ludo Slots Section (1vs1, 2vs2, 3vs3, 4vs4)
-        item {
-            Surface(
-                color = ArenaSlateDark,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.5.dp, BlazeOrange.copy(alpha = 0.75f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable { onOpenLudo("All") }
-                    .testTag("ludo_open_tile")
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.img_tile_ludo),
-                            contentDescription = "Firebattle Ludo",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(62.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                        )
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = "FIREBATTLE LUDO",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = TextPrimary,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                                Surface(
-                                    color = EmeraldWinContainer,
-                                    shape = RoundedCornerShape(4.dp)
-                                ) {
-                                    Text(
-                                        text = if (ludoLiveMatches.isNotEmpty()) "${ludoLiveMatches.size} LIVE" else "24×7 OPEN",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = EmeraldWin,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                    )
-                                }
-                            }
-                            Text(
-                                text = "₹5 – ₹1,000 Instant Tables + 1vs1..4vs4 Slots",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Surface(
-                            color = BlazeOrange,
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text(
-                                text = "SLOTS",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = ArenaWhiteCard,
-                                fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf("1vs1", "2vs2", "3vs3", "4vs4").forEach { fmt ->
-                            val count = ludoLiveMatches.count { it.teamFormat == fmt }
-                            Surface(
-                                color = ArenaObsidian,
-                                shape = RoundedCornerShape(8.dp),
-                                border = BorderStroke(1.dp, ContestPurple.copy(alpha = 0.7f)),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { onOpenLudo(fmt) }
-                                    .testTag("home_ludo_format_$fmt")
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text(
-                                        text = fmt.replace("vs", "v"),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = CoinGold,
-                                        fontWeight = FontWeight.ExtraBold
-                                    )
-                                    Text(
-                                        text = if (count > 0) "$count Live" else "Open",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (count > 0) EmeraldWin else TextSecondary
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -588,7 +437,7 @@ fun PlayerHomeArenaSection(
                     modifier = Modifier.testTag("arena_view_all_matches")
                 ) {
                     Text(
-                        text = "View All (${esportLiveMatches.size})",
+                        text = "View All (${liveMatches.size})",
                         style = MaterialTheme.typography.labelLarge,
                         color = BlazeOrange,
                         fontWeight = FontWeight.Bold
@@ -1051,7 +900,7 @@ internal fun FireBetalSupportDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "Need help with match Room ID, UPI deposit verification, withdrawal payout, or Ludo matches? Reach official FIRE BETAL Support:",
+                    text = "Need help with match Room ID, UPI deposit verification, withdrawal payout, or tournament slots? Reach official FIRE BETAL Support:",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )

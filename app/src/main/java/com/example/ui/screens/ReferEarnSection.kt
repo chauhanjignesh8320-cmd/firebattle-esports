@@ -357,7 +357,7 @@ fun ReferEarnSection(
                                 if (code.isNotBlank()) {
                                     val inviteText = buildString {
                                         append("🔥 Join me on Firebattle Esports!\n")
-                                        append("Play Free Fire MAX, BGMI & Ludo tournaments and win daily cash prizes.\n\n")
+                                        append("Play Free Fire MAX & BGMI tournaments and win daily cash prizes.\n\n")
                                         append("📲 Tap Referral Link (Download / Open App):\n")
                                         append(inviteLink)
                                         append("\n\n🎁 Referral Code: $code\n")

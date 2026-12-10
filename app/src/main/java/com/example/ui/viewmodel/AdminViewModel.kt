@@ -5,15 +5,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.firebase.AdminPushNotifier
 import com.example.data.firebase.FirebattleRepository
-import com.example.data.firebase.LudoRepository
 import com.example.data.model.AdRewardState
 import com.example.data.model.AppInstall
 import com.example.data.model.AppSettings
 import com.example.data.model.AppTask
 import com.example.data.model.DailyBonusState
 import com.example.data.model.DepositRequest
-import com.example.data.model.LudoRoom
-import com.example.data.model.LudoRoomStatus
 import com.example.data.model.MatchRegistration
 import com.example.data.model.MatchStatus
 import com.example.data.model.OwnerPayout
@@ -23,7 +20,6 @@ import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.model.WithdrawalRequest
 import com.google.firebase.Firebase
-import com.google.firebase.Timestamp
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -38,8 +34,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -83,8 +77,7 @@ data class AdminSettingsDraft(
 
 class AdminViewModel(
     private val repository: FirebattleRepository,
-    private val currentUserId: String,
-    private val ludoRepository: LudoRepository? = null
+    private val currentUserId: String
 ) : ViewModel() {
 
     private val _isBusy = MutableStateFlow(false)
@@ -183,52 +176,6 @@ class AdminViewModel(
     val allDailyBonusStates: StateFlow<UiState<List<DailyBonusState>>> = repository.observeAllDailyBonusStates(currentUserId)
         .toUiState("daily bonus")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
-
-    val tournamentBoardsByMatchState: StateFlow<Map<String, List<LudoRoom>>> =
-        (ludoRepository?.observeAllTournamentBoards(currentUserId) ?: flowOf(emptyList()))
-            .map { boards -> boards.groupBy { it.matchId } }
-            .catch { error ->
-                if (error is CancellationException) throw error
-                Log.w(TAG, "Stream error loading tournament Ludo boards", error)
-                emit(emptyMap())
-            }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyMap())
-
-    val waitingLudoRoomsState: StateFlow<List<LudoRoom>> =
-        (ludoRepository?.observeOpenWaitingRooms(currentUserId) ?: flowOf(emptyList()))
-            .map { rooms ->
-                rooms.filter { !it.isTournamentBoard && it.hostUid != currentUserId }
-            }
-            .catch { error ->
-                if (error is CancellationException) throw error
-                Log.w(TAG, "Stream error loading waiting Ludo rooms", error)
-                emit(emptyList())
-            }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
-
-    val activeAdminLudoRoomsState: StateFlow<List<LudoRoom>> =
-        if (ludoRepository == null) {
-            MutableStateFlow(emptyList())
-        } else {
-            combine(
-                ludoRepository.observeMyHostedRooms(currentUserId),
-                ludoRepository.observeMyJoinedRooms(currentUserId)
-            ) { hosted, joined ->
-                (hosted + joined)
-                    .distinctBy { it.id }
-                    .filter {
-                        !it.isTournamentBoard &&
-                            LudoRoomStatus.fromRaw(it.status) == LudoRoomStatus.PLAYING
-                    }
-                    .sortedByDescending { it.updatedAt ?: it.createdAt ?: Timestamp(0, 0) }
-            }
-                .catch { error ->
-                    if (error is CancellationException) throw error
-                    Log.w(TAG, "Stream error loading active Admin Ludo rooms", error)
-                    emit(emptyList())
-                }
-                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
-        }
 
     fun createMatch(
         title: String,

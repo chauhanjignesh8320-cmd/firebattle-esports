@@ -86,9 +86,9 @@ import com.example.ui.theme.BlazeOrange
 import com.example.ui.theme.CoinGold
 import com.example.ui.theme.ContestPurple
 import com.example.ui.theme.EmeraldWin
-import com.example.ui.theme.LudoEntryGreen
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.WalletTeal
 import com.example.ui.theme.WalletTealDark
 import kotlinx.coroutines.launch
 import kotlin.math.cos
@@ -186,7 +186,7 @@ fun DailyCheckInStreakCard(
                         text = if (totalEarned > 0L) {
                             "Day $completedDays / 7 active • Total Streak Earned: ₹$totalEarned Bonus"
                         } else {
-                            "Check in daily for Ludo & Match Bonus • Day 7 Mega ₹${settings.dailyStreakDay7Reward}!"
+                            "Check in daily for Tournament Bonus • Day 7 Mega ₹${settings.dailyStreakDay7Reward}!"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = subtitleColor,
@@ -474,7 +474,7 @@ fun LuckySpinWheelDialog(
             WalletTealDark,
             AmberPending,
             ArenaPurpleDeep,
-            LudoEntryGreen
+            WalletTeal
         )
     }
 
@@ -556,7 +556,7 @@ fun LuckySpinWheelDialog(
                             text = if (totalSpinsEarned > 0L) {
                                 "Win ₹1 to ₹${settings.spinMaxReward} Bonus • Spin Total: ₹$totalSpinsEarned"
                             } else {
-                                "Win ₹1 to ₹${settings.spinMaxReward} Bonus for Ludo & Matches"
+                                "Win ₹1 to ₹${settings.spinMaxReward} Bonus for Tournaments & Matches"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary

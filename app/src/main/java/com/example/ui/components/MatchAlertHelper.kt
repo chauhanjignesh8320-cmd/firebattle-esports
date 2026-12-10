@@ -18,7 +18,6 @@ import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.data.model.AppSettings
-import com.example.data.model.LudoRoom
 import com.example.data.model.MatchMode
 import com.example.data.model.TeamFormat
 import com.example.data.model.TournamentMatch
@@ -199,45 +198,6 @@ fun notifyRoomCredentialsReady(
         true
     } catch (_: SecurityException) {
         false
-    }
-}
-
-fun notifyLudoBoardReady(
-    context: Context,
-    room: LudoRoom,
-    title: String,
-    message: String
-) {
-    val appContext = context.applicationContext
-    if (!isImportantNoticeEnabled(appContext)) return
-    if (!hasNotificationPermission(appContext)) return
-    if (room.id.isBlank()) return
-
-    ensureRoomAlertChannel(appContext)
-
-    val openIntent = Intent(appContext, MainActivity::class.java).apply {
-        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-    }
-    val pendingIntent = PendingIntent.getActivity(
-        appContext,
-        ("ludo_${room.id}").hashCode(),
-        openIntent,
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-    )
-
-    val notification = NotificationCompat.Builder(appContext, ROOM_ALERTS_CHANNEL_ID)
-        .setSmallIcon(R.drawable.ic_notification_alert)
-        .setContentTitle(title)
-        .setContentText(message)
-        .setPriority(NotificationCompat.PRIORITY_HIGH)
-        .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-        .setDefaults(NotificationCompat.DEFAULT_ALL)
-        .setAutoCancel(true)
-        .setContentIntent(pendingIntent)
-        .build()
-
-    runCatching {
-        NotificationManagerCompat.from(appContext).notify(("ludo_${room.id}").hashCode(), notification)
     }
 }
 

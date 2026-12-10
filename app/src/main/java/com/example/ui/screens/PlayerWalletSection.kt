@@ -1524,7 +1524,7 @@ internal fun WatchAdEarnCard(
                         }
                     }
                     Text(
-                        text = "Watch up to $dailyLimit ads/day • ₹$maxDailyBonus daily Bonus for Ludo & Matches",
+                        text = "Watch up to $dailyLimit ads/day • ₹$maxDailyBonus daily Bonus for Tournaments & Matches",
                         style = MaterialTheme.typography.bodySmall,
                         color = subtitleColor
                     )
