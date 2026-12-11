@@ -589,7 +589,7 @@ fun AdminAutoScheduleCard(
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "Removes old 0-player auto slots 30m after start time.",
+                                    text = "Removes old 0-player auto slots immediately after start time.",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = TextSecondary
                                 )

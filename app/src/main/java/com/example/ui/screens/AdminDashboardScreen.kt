@@ -77,10 +77,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -115,6 +117,7 @@ import com.example.data.model.TournamentMatch
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.model.WithdrawalRequest
+import com.example.data.model.parseAutoSlotScheduledMillis
 import com.example.notifications.AdminNotificationHelper
 import com.example.ui.components.AdminTasksAndClaimsSection
 import com.example.ui.components.AdminUpiQrPreviewCard
@@ -590,6 +593,13 @@ private fun AdminTabBody(
 ) {
     var adminModeFilter by rememberSaveable { mutableStateOf("All") }
     var adminFormatFilter by rememberSaveable { mutableStateOf("All") }
+    var adminClockMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            adminClockMillis = System.currentTimeMillis()
+        }
+    }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -660,9 +670,16 @@ private fun AdminTabBody(
                     is UiState.Success -> {
                         val regMap = (registrationsState as? UiState.Success)?.data ?: emptyMap()
                         val filteredAdminMatches = matchesState.data.filter { m ->
+                            val scheduledMs = parseAutoSlotScheduledMillis(m.id)
+                            val expiredEmptyAuto = autoSchedule.autoCleanExpired &&
+                                scheduledMs != null &&
+                                m.status == com.example.data.model.MatchStatus.LIVE.wireValue &&
+                                m.joinedCount == 0L &&
+                                scheduledMs < adminClockMillis
                             val mode = com.example.data.model.MatchMode.fromRaw(m.matchMode).label
                             val format = com.example.data.model.TeamFormat.fromRaw(m.teamFormat).label
-                            (adminModeFilter == "All" || mode == adminModeFilter) &&
+                            !expiredEmptyAuto &&
+                                (adminModeFilter == "All" || mode == adminModeFilter) &&
                                 (adminFormatFilter == "All" || format == adminFormatFilter)
                         }
                         item {

@@ -264,7 +264,7 @@ class FirebattleRepository(
                     snapshot.toObjects(TournamentMatch::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                         .filter { m ->
                             val scheduledMs = parseAutoSlotScheduledMillis(m.id)
-                            scheduledMs == null || m.joinedCount > 0L || scheduledMs >= now - 15L * 60_000L
+                            scheduledMs == null || m.joinedCount > 0L || scheduledMs >= now
                         }
                         .sortedWith(liveMatchDisplayComparator())
                 }
@@ -1123,7 +1123,7 @@ class FirebattleRepository(
                     val scheduledMs = parseAutoSlotScheduledMillis(doc.id) ?: return@forEach
                     val joined = doc.getLong("joinedCount") ?: 0L
                     val status = doc.getString("status") ?: MatchStatus.LIVE.wireValue
-                    if (status == MatchStatus.LIVE.wireValue && joined == 0L && scheduledMs < nowMillis - 30L * 60_000L) {
+                    if (status == MatchStatus.LIVE.wireValue && joined == 0L && scheduledMs < nowMillis) {
                         val ref = doc.reference
                         batchOps += { batch -> batch.delete(ref) }
                         cleanedCount += 1

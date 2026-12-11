@@ -105,7 +105,7 @@ data class AutoMatchSchedule(
                     set(Calendar.MILLISECOND, 0)
                 }
                 val slotMillis = slotCal.timeInMillis
-                if (slotMillis >= nowMillis - 5L * 60_000L) {
+                if (slotMillis >= nowMillis) {
                     val hhmm = String.format(Locale.US, "%02d%02d", hour, minute)
                     val timeLabel = formatMinutesOfDay(minuteOfDay)
                     val docId = "auto_${slug}_${dateKey}_$hhmm"

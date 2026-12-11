@@ -76,10 +76,12 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -117,6 +119,7 @@ import com.example.data.model.TournamentMatch
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.model.WithdrawalRequest
+import com.example.data.model.parseAutoSlotScheduledMillis
 import com.example.ui.components.EmptyArenaState
 import com.example.ui.components.ErrorBannerCard
 import com.example.ui.components.StatusBadge
@@ -769,8 +772,26 @@ private fun TournamentsSection(
         myRegistrations.associateBy { it.matchId }
     }
     val settings = (settingsState as? UiState.Success)?.data ?: AppSettings()
-    val activeFeedState = if (feedFilter == "Results") completedMatchesState else matchesState
-    val liveMatchesList = (matchesState as? UiState.Success)?.data ?: emptyList()
+    var clockMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            clockMillis = System.currentTimeMillis()
+        }
+    }
+    val liveMatchesState = remember(matchesState, joinedIds, clockMillis) {
+        when (matchesState) {
+            is UiState.Success -> UiState.Success(
+                matchesState.data.filter { m ->
+                    val scheduledMs = parseAutoSlotScheduledMillis(m.id)
+                    scheduledMs == null || m.joinedCount > 0L || m.id in joinedIds || scheduledMs >= clockMillis
+                }
+            )
+            else -> matchesState
+        }
+    }
+    val activeFeedState = if (feedFilter == "Results") completedMatchesState else liveMatchesState
+    val liveMatchesList = (liveMatchesState as? UiState.Success)?.data ?: emptyList()
     val completedMatchesList = (completedMatchesState as? UiState.Success)?.data ?: emptyList()
     val previousRoomIds = remember { mutableMapOf<String, String>() }
 
