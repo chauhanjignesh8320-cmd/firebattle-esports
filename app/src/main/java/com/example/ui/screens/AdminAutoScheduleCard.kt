@@ -457,7 +457,7 @@ fun AdminAutoScheduleCard(
                                     selectedMode = modeOption.label
                                     when (modeOption) {
                                         MatchMode.LONE_WOLF -> {
-                                            if (selectedFormat == TeamFormat.FULL_MAP.label || selectedFormat == TeamFormat.FOUR_VS_FOUR.label) {
+                                            if (selectedFormat != TeamFormat.ONE_VS_ONE.label && selectedFormat != TeamFormat.TWO_VS_TWO.label) {
                                                 selectedFormat = TeamFormat.ONE_VS_ONE.label
                                                 slotsText = TeamFormat.ONE_VS_ONE.defaultSlots.toString()
                                             }
@@ -468,7 +468,12 @@ fun AdminAutoScheduleCard(
                                                 slotsText = TeamFormat.FOUR_VS_FOUR.defaultSlots.toString()
                                             }
                                         }
-                                        MatchMode.CUSTOM -> Unit
+                                        MatchMode.CUSTOM -> {
+                                            if (selectedFormat != TeamFormat.FULL_MAP.label) {
+                                                selectedFormat = TeamFormat.FULL_MAP.label
+                                                slotsText = TeamFormat.FULL_MAP.defaultSlots.toString()
+                                            }
+                                        }
                                     }
                                 },
                                 label = { Text(modeOption.label) },
@@ -558,7 +563,17 @@ fun AdminAutoScheduleCard(
                         )
                         OutlinedTextField(
                             value = slotsText,
-                            onValueChange = { slotsText = it.filter { ch -> ch.isDigit() } },
+                            onValueChange = { raw ->
+                                val digits = raw.filter { ch -> ch.isDigit() }
+                                slotsText = digits
+                                when (digits.toLongOrNull()) {
+                                    2L -> selectedFormat = TeamFormat.ONE_VS_ONE.label
+                                    4L -> selectedFormat = TeamFormat.TWO_VS_TWO.label
+                                    6L -> selectedFormat = TeamFormat.THREE_VS_THREE.label
+                                    8L -> selectedFormat = TeamFormat.FOUR_VS_FOUR.label
+                                    in 12L..200L -> selectedFormat = TeamFormat.FULL_MAP.label
+                                }
+                            },
                             label = { Text("Slots (2..200)") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,

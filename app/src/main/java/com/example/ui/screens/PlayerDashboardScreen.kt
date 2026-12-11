@@ -949,7 +949,7 @@ private fun TournamentsSection(
                     is UiState.Success -> {
                         val categoryFiltered = activeFeedState.data.filter { match ->
                             val mode = MatchMode.fromRaw(match.matchMode).label
-                            val format = TeamFormat.fromRaw(match.teamFormat).label
+                            val format = match.resolvedTeamFormat().label
                             (gameFilter == "All" || match.game == gameFilter) &&
                                 (modeFilter == "All" || mode == modeFilter) &&
                                 (formatFilter == "All" || format == formatFilter)
@@ -1045,7 +1045,7 @@ internal fun TournamentMatchCard(
         (match.joinedCount.toFloat() / match.slots.toFloat()).coerceIn(0f, 1f)
     } else 0f
     val resolvedMode = MatchMode.fromRaw(match.matchMode).label
-    val resolvedFormat = TeamFormat.fromRaw(match.teamFormat).label
+    val resolvedFormat = match.resolvedTeamFormat().label
     var showRulesDialog by rememberSaveable(match.id) { mutableStateOf(false) }
 
     Surface(

@@ -677,7 +677,7 @@ private fun AdminTabBody(
                                 m.joinedCount == 0L &&
                                 scheduledMs < adminClockMillis
                             val mode = com.example.data.model.MatchMode.fromRaw(m.matchMode).label
-                            val format = com.example.data.model.TeamFormat.fromRaw(m.teamFormat).label
+                            val format = m.resolvedTeamFormat().label
                             !expiredEmptyAuto &&
                                 (adminModeFilter == "All" || mode == adminModeFilter) &&
                                 (adminFormatFilter == "All" || format == adminFormatFilter)

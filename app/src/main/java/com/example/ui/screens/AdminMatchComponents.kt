@@ -216,7 +216,7 @@ fun CreateTournamentCard(
                             selectedMode = modeOption.label
                             when (modeOption) {
                                 MatchMode.LONE_WOLF -> {
-                                    if (selectedFormat == TeamFormat.FULL_MAP.label || selectedFormat == TeamFormat.FOUR_VS_FOUR.label) {
+                                    if (selectedFormat != TeamFormat.ONE_VS_ONE.label && selectedFormat != TeamFormat.TWO_VS_TWO.label) {
                                         selectedFormat = TeamFormat.ONE_VS_ONE.label
                                         slots = TeamFormat.ONE_VS_ONE.defaultSlots.toString()
                                     }
@@ -234,7 +234,11 @@ fun CreateTournamentCard(
                                     }
                                 }
                                 MatchMode.CUSTOM -> {
-                                    if (mapName.isBlank() || mapName == "Iron Cage") {
+                                    if (selectedFormat != TeamFormat.FULL_MAP.label) {
+                                        selectedFormat = TeamFormat.FULL_MAP.label
+                                        slots = TeamFormat.FULL_MAP.defaultSlots.toString()
+                                    }
+                                    if (mapName.isBlank() || mapName == "Iron Cage" || mapName == "Bermuda CS") {
                                         mapName = if (selectedGame == GameTitle.BGMI.label) "Erangel" else "Bermuda"
                                     }
                                 }
@@ -388,7 +392,17 @@ fun CreateTournamentCard(
                 )
                 OutlinedTextField(
                     value = slots,
-                    onValueChange = { slots = it.filter { ch -> ch.isDigit() } },
+                    onValueChange = { raw ->
+                        val digits = raw.filter { ch -> ch.isDigit() }
+                        slots = digits
+                        when (digits.toLongOrNull()) {
+                            2L -> selectedFormat = TeamFormat.ONE_VS_ONE.label
+                            4L -> selectedFormat = TeamFormat.TWO_VS_TWO.label
+                            6L -> selectedFormat = TeamFormat.THREE_VS_THREE.label
+                            8L -> selectedFormat = TeamFormat.FOUR_VS_FOUR.label
+                            in 12L..200L -> selectedFormat = TeamFormat.FULL_MAP.label
+                        }
+                    },
                     label = { Text("Player Slots (2..200)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
@@ -467,11 +481,19 @@ fun CreateTournamentCard(
 
             Button(
                 onClick = {
+                    val effectiveFormat = when (slots.toLongOrNull()) {
+                        2L -> TeamFormat.ONE_VS_ONE.label
+                        4L -> TeamFormat.TWO_VS_TWO.label
+                        6L -> TeamFormat.THREE_VS_THREE.label
+                        8L -> TeamFormat.FOUR_VS_FOUR.label
+                        in 12L..200L -> TeamFormat.FULL_MAP.label
+                        else -> selectedFormat
+                    }
                     onCreateMatch(
                         title,
                         selectedGame,
                         selectedMode,
-                        selectedFormat,
+                        effectiveFormat,
                         time,
                         mapName,
                         entry,
@@ -519,7 +541,7 @@ fun AdminMatchCard(
     var roomId by rememberSaveable(match.id, match.roomId) { mutableStateOf(match.roomId) }
     var roomPass by rememberSaveable(match.id, match.roomPass) { mutableStateOf(match.roomPass) }
     val resolvedMode = MatchMode.fromRaw(match.matchMode).label
-    val resolvedFormat = TeamFormat.fromRaw(match.teamFormat).label
+    val resolvedFormat = match.resolvedTeamFormat().label
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = EmeraldWin,

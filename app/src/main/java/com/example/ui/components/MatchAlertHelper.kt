@@ -207,7 +207,7 @@ fun buildMatchShareText(
     referralCode: String
 ): String {
     val modeLabel = MatchMode.fromRaw(match.matchMode).label
-    val formatLabel = TeamFormat.fromRaw(match.teamFormat).label
+    val formatLabel = match.resolvedTeamFormat().label
     val downloadUrl = buildReferralInviteLink(settings.appDownloadUrl, referralCode)
     val entryLabel = if (match.entry == 0L) "FREE (₹0)" else "₹${match.entry}"
     val refLine = if (referralCode.isNotBlank()) {

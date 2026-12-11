@@ -29,9 +29,16 @@ data class AutoMatchSchedule(
         val cleanStart = startMinutesOfDay.coerceIn(0, 23 * 60 + 30)
         val cleanEnd = endMinutesOfDay.coerceIn(cleanStart, 23 * 60 + 45)
         val cleanDays = daysAhead.coerceIn(1, 3)
+        val clampedSlots = slots.coerceIn(2L, 200L)
         val resolvedGame = GameTitle.fromRaw(game).label
         val resolvedMode = MatchMode.fromRaw(matchMode).label
-        val resolvedFormat = TeamFormat.fromRaw(teamFormat).label
+        val resolvedFormat = when (clampedSlots) {
+            2L -> TeamFormat.ONE_VS_ONE.label
+            4L -> TeamFormat.TWO_VS_TWO.label
+            6L -> TeamFormat.THREE_VS_THREE.label
+            8L -> TeamFormat.FOUR_VS_FOUR.label
+            else -> if (clampedSlots >= 12L) TeamFormat.FULL_MAP.label else TeamFormat.fromRaw(teamFormat).label
+        }
         return copy(
             game = resolvedGame,
             matchMode = resolvedMode,
@@ -41,7 +48,7 @@ data class AutoMatchSchedule(
             entry = entry.coerceIn(0L, 100_000L),
             perKill = perKill.coerceIn(0L, 100_000L),
             prize = prize.coerceIn(0L, 10_000_000L),
-            slots = slots.coerceIn(2L, 200L),
+            slots = clampedSlots,
             intervalMinutes = cleanInterval,
             startMinutesOfDay = cleanStart,
             endMinutesOfDay = cleanEnd,

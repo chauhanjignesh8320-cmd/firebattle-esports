@@ -218,7 +218,7 @@ fun PlayerHomeArenaSection(
                 id = "full_map",
                 title = "FULL MAP",
                 imageRes = R.drawable.img_tile_fullmap,
-                selection = ArenaFilterSelection(mode = "Custom", format = "Full Map", title = "Full Map Custom")
+                selection = ArenaFilterSelection(format = "Full Map", title = "Full Map Matches")
             ),
             EsportGameTile(
                 id = "all_live",
@@ -453,8 +453,18 @@ fun PlayerHomeArenaSection(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 rowTiles.forEach { tile ->
+                    val matchingCount = remember(liveMatches, tile.selection) {
+                        liveMatches.count { match ->
+                            val mode = com.example.data.model.MatchMode.fromRaw(match.matchMode).label
+                            val format = match.resolvedTeamFormat().label
+                            (tile.selection.game == "All" || match.game == tile.selection.game) &&
+                                (tile.selection.mode == "All" || mode == tile.selection.mode) &&
+                                (tile.selection.format == "All" || format == tile.selection.format)
+                        }
+                    }
                     EsportGameGridCard(
                         tile = tile,
+                        liveCount = matchingCount,
                         onClick = { onOpenArenaFilter(tile.selection) },
                         modifier = Modifier.weight(1f)
                     )
@@ -700,6 +710,7 @@ private fun MyContestTile(
 @Composable
 private fun EsportGameGridCard(
     tile: EsportGameTile,
+    liveCount: Int = 0,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -714,14 +725,34 @@ private fun EsportGameGridCard(
             .testTag("game_tile_${tile.id}")
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            Image(
-                painter = painterResource(id = tile.imageRes),
-                contentDescription = tile.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1f)
-            )
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Image(
+                    painter = painterResource(id = tile.imageRes),
+                    contentDescription = tile.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                )
+                if (liveCount > 0) {
+                    Surface(
+                        color = ArenaObsidian.copy(alpha = 0.85f),
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, EmeraldWin.copy(alpha = 0.7f)),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                    ) {
+                        Text(
+                            text = "$liveCount",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EmeraldWin,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()

@@ -118,7 +118,7 @@ fun MatchRoomDetailsDialog(
     val isCompleted = MatchStatus.fromRaw(match.status) == MatchStatus.COMPLETED
     val isFull = match.joinedCount >= match.slots
     val resolvedMode = MatchMode.fromRaw(match.matchMode).label
-    val resolvedFormat = TeamFormat.fromRaw(match.teamFormat).label
+    val resolvedFormat = match.resolvedTeamFormat().label
     val bookedSlot = myRegistration?.slotNumber ?: 0L
 
     Dialog(

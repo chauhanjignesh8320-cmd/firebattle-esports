@@ -72,8 +72,17 @@ enum class TeamFormat(val label: String, val defaultSlots: Long) {
     FULL_MAP("Full Map", 48L);
 
     companion object {
-        fun fromRaw(raw: String?): TeamFormat =
-            entries.firstOrNull { it.label == raw || it.name == raw } ?: FULL_MAP
+        fun fromRaw(raw: String?): TeamFormat {
+            val norm = raw?.trim()?.lowercase()?.replace(" ", "")?.replace("_", "") ?: ""
+            return when (norm) {
+                "1vs1", "1v1", "onevsone" -> ONE_VS_ONE
+                "2vs2", "2v2", "twovstwo" -> TWO_VS_TWO
+                "3vs3", "3v3", "threevsthree" -> THREE_VS_THREE
+                "4vs4", "4v4", "fourvsfour" -> FOUR_VS_FOUR
+                "fullmap", "full" -> FULL_MAP
+                else -> entries.firstOrNull { it.label == raw || it.name == raw } ?: FULL_MAP
+            }
+        }
     }
 }
 
@@ -365,7 +374,19 @@ data class TournamentMatch(
     val createdBy: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
-)
+) {
+    fun resolvedTeamFormat(): TeamFormat = when (slots) {
+        2L -> TeamFormat.ONE_VS_ONE
+        4L -> TeamFormat.TWO_VS_TWO
+        6L -> TeamFormat.THREE_VS_THREE
+        8L -> TeamFormat.FOUR_VS_FOUR
+        else -> if (slots >= 12L) {
+            TeamFormat.FULL_MAP
+        } else {
+            TeamFormat.fromRaw(teamFormat)
+        }
+    }
+}
 
 data class MatchRuleEntry(
     val allowed: Boolean,
