@@ -6,7 +6,10 @@ import com.example.data.model.AdRewardState
 import com.example.data.model.AppInstall
 import com.example.data.model.AppSettings
 import com.example.data.model.AppTask
+import com.example.data.model.AutoMatchSchedule
+import com.example.data.model.AutoSyncResult
 import com.example.data.model.DailyBonusState
+import com.example.data.model.parseAutoSlotScheduledMillis
 import com.example.data.model.DEFAULT_APP_DOWNLOAD_URL
 import com.example.data.model.LEGACY_APK_DOWNLOAD_URL
 import com.example.data.model.LEGACY_GITHUB_PAGES_URL
@@ -257,8 +260,13 @@ class FirebattleRepository(
                 .whereEqualTo("status", MatchStatus.LIVE.wireValue)
                 .snapshots()
                 .map { snapshot ->
+                    val now = System.currentTimeMillis()
                     snapshot.toObjects(TournamentMatch::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                        .filter { m ->
+                            val scheduledMs = parseAutoSlotScheduledMillis(m.id)
+                            scheduledMs == null || m.joinedCount > 0L || scheduledMs >= now - 15L * 60_000L
+                        }
+                        .sortedWith(liveMatchDisplayComparator())
                 }
                 .catch { error -> handleStreamError(error, OperationType.LIST, path, uid) }
         )
@@ -285,10 +293,32 @@ class FirebattleRepository(
                 .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(TournamentMatch::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                        .sortedWith(adminMatchDisplayComparator())
                 }
                 .catch { error -> handleStreamError(error, OperationType.LIST, path, uid) }
         )
+    }
+
+    private fun liveMatchDisplayComparator(): Comparator<TournamentMatch> = Comparator { a, b ->
+        val aAutoMs = parseAutoSlotScheduledMillis(a.id)
+        val bAutoMs = parseAutoSlotScheduledMillis(b.id)
+        when {
+            aAutoMs == null && bAutoMs != null -> -1
+            aAutoMs != null && bAutoMs == null -> 1
+            aAutoMs != null && bAutoMs != null -> aAutoMs.compareTo(bAutoMs)
+            else -> (b.createdAt ?: Timestamp(0, 0)).compareTo(a.createdAt ?: Timestamp(0, 0))
+        }
+    }
+
+    private fun adminMatchDisplayComparator(): Comparator<TournamentMatch> = Comparator { a, b ->
+        val aLive = a.status == MatchStatus.LIVE.wireValue
+        val bLive = b.status == MatchStatus.LIVE.wireValue
+        if (aLive != bLive) return@Comparator if (aLive) -1 else 1
+        if (aLive) {
+            liveMatchDisplayComparator().compare(a, b)
+        } else {
+            (b.updatedAt ?: b.createdAt ?: Timestamp(0, 0)).compareTo(a.updatedAt ?: a.createdAt ?: Timestamp(0, 0))
+        }
     }
 
     fun observeMyRegistrations(uid: String): Flow<List<MatchRegistration>> = flow {
@@ -1062,6 +1092,143 @@ class FirebattleRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun syncAutoScheduledMatches(
+        schedule: AutoMatchSchedule,
+        suppressedIds: Set<String> = emptySet(),
+        forceRecreate: Boolean = false
+    ): Result<AutoSyncResult> {
+        val path = "matches"
+        return try {
+            val uid = requireUserId()
+            val norm = schedule.normalized()
+            if (!norm.enabled && !forceRecreate) {
+                return Result.success(AutoSyncResult(createdCount = 0, updatedCount = 0, cleanedCount = 0))
+            }
+
+            val nowMillis = System.currentTimeMillis()
+            val snapshot = db.collection("matches").get().await()
+            val existingById = snapshot.documents.associateBy { it.id }
+
+            val batchOps = mutableListOf<(com.google.firebase.firestore.WriteBatch) -> Unit>()
+            var cleanedCount = 0
+            var createdCount = 0
+            var updatedCount = 0
+
+            if (norm.autoCleanExpired) {
+                snapshot.documents.forEach { doc ->
+                    val scheduledMs = parseAutoSlotScheduledMillis(doc.id) ?: return@forEach
+                    val joined = doc.getLong("joinedCount") ?: 0L
+                    val status = doc.getString("status") ?: MatchStatus.LIVE.wireValue
+                    if (status == MatchStatus.LIVE.wireValue && joined == 0L && scheduledMs < nowMillis - 30L * 60_000L) {
+                        val ref = doc.reference
+                        batchOps += { batch -> batch.delete(ref) }
+                        cleanedCount += 1
+                    }
+                }
+            }
+
+            if (norm.enabled) {
+                val slots = norm.computeScheduledSlots(nowMillis)
+                for (slot in slots) {
+                    val existingDoc = existingById[slot.docId]
+                    if (existingDoc == null) {
+                        if (!forceRecreate && slot.docId in suppressedIds) continue
+                        val docRef = db.collection("matches").document(slot.docId)
+                        val createPayload = mapOf(
+                            "title" to slot.title,
+                            "game" to norm.game,
+                            "matchMode" to norm.matchMode,
+                            "teamFormat" to norm.teamFormat,
+                            "matchTime" to slot.matchTime,
+                            "mapName" to norm.mapName,
+                            "entry" to norm.entry,
+                            "perKill" to norm.perKill,
+                            "prize" to norm.prize,
+                            "slots" to norm.slots,
+                            "joinedCount" to 0L,
+                            "takenSlots" to emptyList<Long>(),
+                            "rules" to norm.rules,
+                            "roomId" to "",
+                            "roomPass" to "",
+                            "status" to MatchStatus.LIVE.wireValue,
+                            "createdBy" to uid,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                        batchOps += { batch -> batch.set(docRef, createPayload) }
+                        createdCount += 1
+                    } else if (forceRecreate) {
+                        val joined = existingDoc.getLong("joinedCount") ?: 0L
+                        val status = existingDoc.getString("status") ?: MatchStatus.LIVE.wireValue
+                        if (status == MatchStatus.LIVE.wireValue && joined == 0L) {
+                            val docRef = existingDoc.reference
+                            val updatePayload = mapOf(
+                                "title" to slot.title,
+                                "game" to norm.game,
+                                "matchMode" to norm.matchMode,
+                                "teamFormat" to norm.teamFormat,
+                                "matchTime" to slot.matchTime,
+                                "mapName" to norm.mapName,
+                                "entry" to norm.entry,
+                                "perKill" to norm.perKill,
+                                "prize" to norm.prize,
+                                "slots" to norm.slots,
+                                "rules" to norm.rules,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                            batchOps += { batch -> batch.update(docRef, updatePayload) }
+                            updatedCount += 1
+                        }
+                    }
+                }
+            }
+
+            batchOps.chunked(350).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { op -> op(batch) }
+                batch.commit().await()
+            }
+
+            Result.success(
+                AutoSyncResult(
+                    createdCount = createdCount,
+                    updatedCount = updatedCount,
+                    cleanedCount = cleanedCount
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun clearEmptyAutoScheduledMatches(): Result<Int> {
+        val path = "matches"
+        return try {
+            requireUserId()
+            val snapshot = db.collection("matches")
+                .whereEqualTo("status", MatchStatus.LIVE.wireValue)
+                .get()
+                .await()
+            val targets = snapshot.documents.filter { doc ->
+                doc.id.startsWith("auto_") && (doc.getLong("joinedCount") ?: 0L) == 0L
+            }
+            targets.chunked(350).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { doc -> batch.delete(doc.reference) }
+                batch.commit().await()
+            }
+            Result.success(targets.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
     }

@@ -101,6 +101,7 @@ import com.example.data.model.AdminTab
 import com.example.data.model.AppInstall
 import com.example.data.model.AppSettings
 import com.example.data.model.AppTask
+import com.example.data.model.AutoMatchSchedule
 import com.example.data.model.CUSTOM_DOMAIN_URL
 import com.example.data.model.DEFAULT_APP_DOWNLOAD_URL
 import com.example.data.model.DailyBonusState
@@ -155,8 +156,11 @@ fun AdminDashboardScreen(
     dailyBonusStatesState: UiState<List<DailyBonusState>> = UiState.Success(emptyList()),
     isBusy: Boolean,
     openDepositsTrigger: Int = 0,
+    autoSchedule: AutoMatchSchedule = AutoMatchSchedule(),
     onBackToPlayer: () -> Unit,
     onRefreshApkDownloads: () -> Unit,
+    onSaveAutoSchedule: (AutoMatchSchedule) -> Unit = {},
+    onClearEmptyAutoSlots: () -> Unit = {},
     onCreateMatch: (String, String, String, String, String, String, String, String, String, String, String, () -> Unit) -> Unit,
     onUpdateRoom: (matchId: String, roomId: String, roomPass: String) -> Unit,
     onToggleMatchStatus: (TournamentMatch) -> Unit,
@@ -274,7 +278,10 @@ fun AdminDashboardScreen(
                         adRewardStatesState = adRewardStatesState,
                         dailyBonusStatesState = dailyBonusStatesState,
                         isBusy = isBusy,
+                        autoSchedule = autoSchedule,
                         onRefreshApkDownloads = onRefreshApkDownloads,
+                        onSaveAutoSchedule = onSaveAutoSchedule,
+                        onClearEmptyAutoSlots = onClearEmptyAutoSlots,
                         onCreateMatch = onCreateMatch,
                         onUpdateRoom = onUpdateRoom,
                         onToggleMatchStatus = onToggleMatchStatus,
@@ -356,7 +363,10 @@ fun AdminDashboardScreen(
                     adRewardStatesState = adRewardStatesState,
                     dailyBonusStatesState = dailyBonusStatesState,
                     isBusy = isBusy,
+                    autoSchedule = autoSchedule,
                     onRefreshApkDownloads = onRefreshApkDownloads,
+                    onSaveAutoSchedule = onSaveAutoSchedule,
+                    onClearEmptyAutoSlots = onClearEmptyAutoSlots,
                     onCreateMatch = onCreateMatch,
                     onUpdateRoom = onUpdateRoom,
                     onToggleMatchStatus = onToggleMatchStatus,
@@ -555,7 +565,10 @@ private fun AdminTabBody(
     adRewardStatesState: UiState<List<AdRewardState>>,
     dailyBonusStatesState: UiState<List<DailyBonusState>>,
     isBusy: Boolean,
+    autoSchedule: AutoMatchSchedule,
     onRefreshApkDownloads: () -> Unit,
+    onSaveAutoSchedule: (AutoMatchSchedule) -> Unit,
+    onClearEmptyAutoSlots: () -> Unit,
     onCreateMatch: (String, String, String, String, String, String, String, String, String, String, String, () -> Unit) -> Unit,
     onUpdateRoom: (String, String, String) -> Unit,
     onToggleMatchStatus: (TournamentMatch) -> Unit,
@@ -628,6 +641,14 @@ private fun AdminTabBody(
                         adRewardStates = (adRewardStatesState as? UiState.Success)?.data.orEmpty(),
                         dailyBonusStates = (dailyBonusStatesState as? UiState.Success)?.data.orEmpty(),
                         taskClaims = (taskClaimsState as? UiState.Success)?.data.orEmpty()
+                    )
+                }
+                item {
+                    AdminAutoScheduleCard(
+                        initialSchedule = autoSchedule,
+                        isBusy = isBusy,
+                        onSaveAndGenerate = onSaveAutoSchedule,
+                        onClearEmptyAutoSlots = onClearEmptyAutoSlots
                     )
                 }
                 item {

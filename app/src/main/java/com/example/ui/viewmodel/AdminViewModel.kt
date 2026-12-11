@@ -9,6 +9,7 @@ import com.example.data.model.AdRewardState
 import com.example.data.model.AppInstall
 import com.example.data.model.AppSettings
 import com.example.data.model.AppTask
+import com.example.data.model.AutoMatchSchedule
 import com.example.data.model.DailyBonusState
 import com.example.data.model.DepositRequest
 import com.example.data.model.MatchRegistration
@@ -257,6 +258,71 @@ class AdminViewModel(
     fun deleteMatch(matchId: String) {
         runAction("Tournament deleted.") {
             repository.deleteMatch(matchId)
+        }
+    }
+
+    fun syncAutoSlots(
+        schedule: AutoMatchSchedule,
+        suppressedIds: Set<String> = emptySet(),
+        forceRecreate: Boolean = true,
+        quietIfEmpty: Boolean = false
+    ) {
+        if (_isBusy.value && forceRecreate) return
+        viewModelScope.launch {
+            if (forceRecreate) _isBusy.value = true
+            try {
+                val result = repository.syncAutoScheduledMatches(
+                    schedule = schedule,
+                    suppressedIds = suppressedIds,
+                    forceRecreate = forceRecreate
+                )
+                result.fold(
+                    onSuccess = { res ->
+                        if (forceRecreate || res.createdCount > 0 || res.cleanedCount > 0 || !quietIfEmpty) {
+                            val parts = buildList {
+                                if (res.createdCount > 0) add("${res.createdCount} created")
+                                if (res.updatedCount > 0) add("${res.updatedCount} updated")
+                                if (res.cleanedCount > 0) add("${res.cleanedCount} expired cleaned")
+                            }
+                            val msg = if (parts.isEmpty()) {
+                                if (schedule.enabled) "All upcoming scheduled slots are already live!"
+                                else "Auto-schedule saved (Paused)."
+                            } else {
+                                "Auto-Schedule: ${parts.joinToString(", ")}."
+                            }
+                            _events.tryEmit(msg)
+                        }
+                    },
+                    onFailure = { err ->
+                        _events.tryEmit(err.localizedMessage ?: "Failed to sync auto slots.")
+                    }
+                )
+            } finally {
+                if (forceRecreate) _isBusy.value = false
+            }
+        }
+    }
+
+    fun clearEmptyAutoSlots() {
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val result = repository.clearEmptyAutoScheduledMatches()
+                result.fold(
+                    onSuccess = { count ->
+                        _events.tryEmit(
+                            if (count > 0) "Removed $count empty auto-scheduled slots."
+                            else "No empty auto-scheduled slots to remove."
+                        )
+                    },
+                    onFailure = { err ->
+                        _events.tryEmit(err.localizedMessage ?: "Failed to clear empty auto slots.")
+                    }
+                )
+            } finally {
+                _isBusy.value = false
+            }
         }
     }
 

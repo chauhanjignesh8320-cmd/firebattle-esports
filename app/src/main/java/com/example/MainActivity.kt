@@ -47,6 +47,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.firebase.FirebattleRepository
 import com.example.data.firebase.signOut
 import com.example.data.model.AppMode
+import com.example.data.model.AutoScheduleStore
 import com.example.data.model.PlayerTab
 import com.example.data.model.UiState
 import com.example.data.model.sanitizeReferralCode
@@ -329,11 +330,25 @@ private fun AuthenticatedArenaShell(
         }
     }
 
-    LaunchedEffect(isAdmin) {
+    LaunchedEffect(isAdmin, currentUserId) {
         AdminNotificationHelper.setAdminDeviceFlag(context, isAdmin)
         if (isAdmin) {
             AdminNotificationHelper.ensureChannel(context)
             Firebase.messaging.subscribeToTopic(AdminNotificationHelper.TOPIC_ADMIN_DEPOSITS)
+            val savedAuto = AutoScheduleStore.load(context)
+            if (savedAuto.enabled) {
+                val databaseId = context.getString(R.string.firestore_database_id)
+                val repo = FirebattleRepository(FirebaseFirestore.getInstance(databaseId))
+                repo.syncAutoScheduledMatches(
+                    schedule = savedAuto,
+                    suppressedIds = AutoScheduleStore.getSuppressedIds(context),
+                    forceRecreate = false
+                ).onSuccess { res ->
+                    if (res.createdCount > 0) {
+                        snackbarHostState.showSnackbar("Auto-Schedule: ${res.createdCount} upcoming slots ready!")
+                    }
+                }
+            }
         } else {
             Firebase.messaging.unsubscribeFromTopic(AdminNotificationHelper.TOPIC_ADMIN_DEPOSITS)
             if (currentMode == AppMode.ADMIN) {
@@ -652,6 +667,10 @@ private fun AuthenticatedArenaShell(
                             val allDailyBonusStates by adminViewModel.allDailyBonusStates.collectAsStateWithLifecycle()
                             val adminBusy by adminViewModel.isBusy.collectAsStateWithLifecycle()
 
+                            var savedAutoSchedule by remember {
+                                mutableStateOf(AutoScheduleStore.load(context))
+                            }
+
                             AdminDashboardScreen(
                                 matchesState = allMatches,
                                 registrationsState = regsByMatch,
@@ -668,8 +687,24 @@ private fun AuthenticatedArenaShell(
                                 dailyBonusStatesState = allDailyBonusStates,
                                 isBusy = adminBusy,
                                 openDepositsTrigger = adminDepositsTabTrigger,
+                                autoSchedule = savedAutoSchedule,
                                 onBackToPlayer = { currentMode = AppMode.PLAYER },
                                 onRefreshApkDownloads = { adminViewModel.refreshApkDownloadCount() },
+                                onSaveAutoSchedule = { updated ->
+                                    val saved = AutoScheduleStore.save(context, updated)
+                                    savedAutoSchedule = saved
+                                    if (saved.enabled) {
+                                        AutoScheduleStore.clearSuppressedIds(context)
+                                    }
+                                    adminViewModel.syncAutoSlots(
+                                        schedule = saved,
+                                        suppressedIds = emptySet(),
+                                        forceRecreate = true
+                                    )
+                                },
+                                onClearEmptyAutoSlots = {
+                                    adminViewModel.clearEmptyAutoSlots()
+                                },
                                 onCreateMatch = { title, game, matchMode, teamFormat, time, mapName, entry, perKill, prize, slots, rules, onSuccess ->
                                     adminViewModel.createMatch(
                                         title = title,
@@ -693,6 +728,7 @@ private fun AuthenticatedArenaShell(
                                     adminViewModel.toggleMatchStatus(match)
                                 },
                                 onDeleteMatch = { matchId ->
+                                    AutoScheduleStore.markSlotDeleted(context, matchId)
                                     adminViewModel.deleteMatch(matchId)
                                 },
                                 onApproveDeposit = { dep ->
