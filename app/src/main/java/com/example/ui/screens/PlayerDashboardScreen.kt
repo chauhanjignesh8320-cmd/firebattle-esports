@@ -233,6 +233,8 @@ fun PlayerDashboardScreen(
     }
 
     if (showEarnArena) {
+        val myRegistrations = (myRegistrationsListState as? UiState.Success)?.data.orEmpty()
+        val milestoneClaims = (referralMilestonesState as? UiState.Success)?.data.orEmpty()
         PlayerEarnHubScreen(
             profile = profile,
             settings = activeSettings,
@@ -241,6 +243,8 @@ fun PlayerDashboardScreen(
             activeTasks = activeTasks,
             myTaskClaims = myTaskClaims,
             myPassClaims = myPassClaims,
+            myRegistrations = myRegistrations,
+            milestoneClaims = milestoneClaims,
             isBusy = isBusy,
             onClaimWatchedAdReward = onClaimWatchedAdReward,
             onClaimDailyCheckIn = onClaimDailyCheckIn,
@@ -248,11 +252,16 @@ fun PlayerDashboardScreen(
             onClaimScratchReward = onClaimScratchReward,
             onPurchaseVipPass = onPurchaseVipPass,
             onClaimPassTier = onClaimPassTier,
+            onClaimMilestone = onClaimReferralMilestone,
             onSubmitTaskClaim = onSubmitTaskClaim,
             onBackToHome = { onSetShowEarnArena(false) },
             onOpenWallet = {
                 onSetShowEarnArena(false)
                 onSelectTab(PlayerTab.WALLET)
+            },
+            onOpenRefer = {
+                onSetShowEarnArena(false)
+                onSelectTab(PlayerTab.REFER)
             },
             onCopyFeedback = onCopyFeedback,
             modifier = modifier
