@@ -499,9 +499,9 @@ service cloud.firestore {
     }
 
     function isValidVipPassPurchaseUserUpdate(userId) {
-      return 'lastVipPassId' in incoming() &&
+      return incoming().diff(existing()).affectedKeys().hasOnly(['wallet', 'winningBalance', 'vipExpiresAt', 'vipPassCount', 'vipTotalSpent', 'lastVipPassId', 'updatedAt']) &&
+             'lastVipPassId' in incoming() &&
              isValidId(incoming().lastVipPassId) &&
-             incoming().diff(existing()).affectedKeys().hasOnly(['wallet', 'winningBalance', 'vipExpiresAt', 'vipPassCount', 'vipTotalSpent', 'lastVipPassId', 'updatedAt']) &&
              !exists(/databases/$(database)/documents/vipPasses/$(incoming().lastVipPassId)) &&
              existsAfter(/databases/$(database)/documents/vipPasses/$(incoming().lastVipPassId)) &&
              isValidVipPassPurchaseUserPayload(userId, getAfter(/databases/$(database)/documents/vipPasses/$(incoming().lastVipPassId)).data);
@@ -541,9 +541,9 @@ service cloud.firestore {
     }
 
     function isValidPassClaimUserUpdate(userId) {
-      return 'lastPassClaimId' in incoming() &&
+      return incoming().diff(existing()).affectedKeys().hasOnly(['wallet', 'lastPassClaimId', 'updatedAt']) &&
+             'lastPassClaimId' in incoming() &&
              isValidId(incoming().lastPassClaimId) &&
-             incoming().diff(existing()).affectedKeys().hasOnly(['wallet', 'lastPassClaimId', 'updatedAt']) &&
              !exists(/databases/$(database)/documents/passClaims/$(incoming().lastPassClaimId)) &&
              existsAfter(/databases/$(database)/documents/passClaims/$(incoming().lastPassClaimId)) &&
              getAfter(/databases/$(database)/documents/passClaims/$(incoming().lastPassClaimId)).data.userId == userId &&
@@ -563,8 +563,8 @@ service cloud.firestore {
              d.durationDays == expectedDays &&
              d.purchasedAt <= request.time &&
              d.purchasedAt >= request.time - duration.value(10, 'm') &&
-             d.expiresAt >= d.purchasedAt + duration.value(expectedDays * 24 - 1, 'h') &&
-             d.expiresAt <= d.purchasedAt + duration.value(expectedDays * 24 + 1, 'h') &&
+             d.expiresAt >= d.purchasedAt + duration.value(expectedDays * 24 - 24, 'h') &&
+             d.expiresAt <= d.purchasedAt + duration.value(expectedDays * 24 + 24, 'h') &&
              exists(userRef) &&
              (!('vipExpiresAt' in get(userRef).data) || !(get(userRef).data.vipExpiresAt is timestamp) || get(userRef).data.vipExpiresAt <= request.time) &&
              get(userRef).data.wallet >= d.pricePaid &&
@@ -714,18 +714,20 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt &&
                        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                        (
-                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['wallet', 'winningBalance', 'ign', 'gameUid', 'phone', 'updatedAt'])) ||
+                         (incoming().diff(existing()).affectedKeys().hasOnly(['wallet', 'winningBalance', 'ign', 'gameUid', 'phone', 'updatedAt']) &&
+                          isAdmin()) ||
                          (request.auth.uid == userId &&
-                          incoming().wallet == existing().wallet &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['ign', 'gameUid', 'phone', 'updatedAt'])) ||
+                          incoming().diff(existing()).affectedKeys().hasOnly(['ign', 'gameUid', 'phone', 'updatedAt']) &&
+                          incoming().wallet == existing().wallet) ||
                          (request.auth.uid == userId &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['wallet', 'winningBalance', 'updatedAt']) &&
                           incoming().wallet >= 0 &&
                           incoming().wallet <= existing().wallet &&
                           incoming().get('winningBalance', 0) >= 0 &&
                           incoming().get('winningBalance', 0) <= existing().get('winningBalance', 0) &&
-                          incoming().get('winningBalance', 0) <= incoming().wallet &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['wallet', 'winningBalance', 'updatedAt'])) ||
+                          incoming().get('winningBalance', 0) <= incoming().wallet) ||
                          (request.auth.uid == userId &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['referralCode', 'referralCount', 'referralEarnings', 'referredByUid', 'referredByCode', 'updatedAt']) &&
                           existing().get('referralCode', '') == '' &&
                           isValidReferralCode(incoming().referralCode) &&
                           incoming().wallet == existing().wallet &&
@@ -733,15 +735,14 @@ service cloud.firestore {
                           incoming().get('referralEarnings', 0) == existing().get('referralEarnings', 0) &&
                           incoming().get('referredByUid', '') == existing().get('referredByUid', '') &&
                           incoming().get('referredByCode', '') == existing().get('referredByCode', '') &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['referralCode', 'referralCount', 'referralEarnings', 'referredByUid', 'referredByCode', 'updatedAt']) &&
                           existsAfter(/databases/$(database)/documents/referralCodes/$(incoming().referralCode))) ||
                          (request.auth.uid == userId &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['wallet', 'referredByUid', 'referredByCode', 'updatedAt']) &&
                           existing().get('referredByUid', '') == '' &&
                           incoming().referredByUid is string &&
                           incoming().referredByUid.size() >= 1 &&
                           incoming().referredByUid != request.auth.uid &&
                           isValidReferralCode(incoming().referredByCode) &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['wallet', 'referredByUid', 'referredByCode', 'updatedAt']) &&
                           !exists(/databases/$(database)/documents/referrals/$(request.auth.uid)) &&
                           existsAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)) &&
                           getAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)).data.referrerUid == incoming().referredByUid &&
@@ -756,17 +757,17 @@ service cloud.firestore {
                           incoming().referralCount == existing().get('referralCount', 0) + 1 &&
                           incoming().referralEarnings == existing().get('referralEarnings', 0) + getAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)).data.bonusAmount) ||
                          (request.auth.uid == userId &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['wallet', 'lastLudoRoomId', 'updatedAt']) &&
                           'lastLudoRoomId' in incoming() &&
                           isValidId(incoming().lastLudoRoomId) &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['wallet', 'lastLudoRoomId', 'updatedAt']) &&
                           get(/databases/$(database)/documents/ludoRooms/$(incoming().lastLudoRoomId)).data.status == 'WAITING' &&
                           get(/databases/$(database)/documents/ludoRooms/$(incoming().lastLudoRoomId)).data.hostUid == userId &&
                           get(/databases/$(database)/documents/ludoRooms/$(incoming().lastLudoRoomId)).data.entry > 0 &&
                           getAfter(/databases/$(database)/documents/ludoRooms/$(incoming().lastLudoRoomId)).data.status == 'CANCELLED' &&
                           incoming().wallet == existing().wallet + get(/databases/$(database)/documents/ludoRooms/$(incoming().lastLudoRoomId)).data.entry) ||
-                         ('lastLudoRoomId' in incoming() &&
+                         (incoming().diff(existing()).affectedKeys().hasOnly(['wallet', 'winningBalance', 'lastLudoRoomId', 'updatedAt']) &&
+                          'lastLudoRoomId' in incoming() &&
                           isValidId(incoming().lastLudoRoomId) &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['wallet', 'winningBalance', 'lastLudoRoomId', 'updatedAt']) &&
                           get(/databases/$(database)/documents/ludoRooms/$(incoming().lastLudoRoomId)).data.status == 'PLAYING' &&
                           get(/databases/$(database)/documents/ludoRooms/$(incoming().lastLudoRoomId)).data.prizePaid == false &&
                           get(/databases/$(database)/documents/ludoRooms/$(incoming().lastLudoRoomId)).data.prizePool > 0 &&

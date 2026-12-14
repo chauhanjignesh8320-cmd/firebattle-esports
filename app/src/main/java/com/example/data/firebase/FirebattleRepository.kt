@@ -2205,11 +2205,11 @@ class FirebattleRepository(
                 val clampedWinning = minOf(currentWinning, newWallet)
                 val prevVipCount = userSnap.getLong("vipPassCount") ?: 0L
                 val prevVipSpent = userSnap.getLong("vipTotalSpent") ?: 0L
-                val cleanIgn = (userSnap.getString("ign") ?: profile.ign).trim().take(30).ifBlank { "Player" }
+                val trimmedIgn = (userSnap.getString("ign") ?: profile.ign).trim().take(30)
+                val cleanIgn = if (trimmedIgn.length < 2) "Player" else trimmedIgn
 
-                val purchasedAtMs = nowMs - 5_000L
-                val purchasedAt = Timestamp(Date(purchasedAtMs))
-                val expiresAt = Timestamp(Date(purchasedAtMs + durationDays * 86_400_000L))
+                val purchasedAt = Timestamp(Date(nowMs))
+                val expiresAt = Timestamp(Date(nowMs + durationDays * 86_400_000L))
 
                 tx.set(
                     passRef,
@@ -2218,7 +2218,7 @@ class FirebattleRepository(
                         "ign" to cleanIgn,
                         "pricePaid" to pricePaid,
                         "durationDays" to durationDays,
-                        "purchasedAt" to purchasedAt,
+                        "purchasedAt" to FieldValue.serverTimestamp(),
                         "expiresAt" to expiresAt
                     )
                 )

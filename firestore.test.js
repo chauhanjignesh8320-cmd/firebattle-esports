@@ -3381,6 +3381,77 @@ test("PRO VIP Pass: admin config bounds, atomic purchase, winningBalance clamp &
   await assertFails(bobDb.collection("vipPasses").get());
   await assertSucceeds(aliceDb.collection("vipPasses").where("userId", "==", ALICE_UID).get());
   await assertSucceeds(adminDb.collection("vipPasses").get());
+
+  // Legacy profile (has lastPassClaimId, missing VIP fields) & legacy settings (no vipPassPrice)
+  // plus +6h client clock skew on expiresAt MUST succeed, while +48h duration spoof MUST fail
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("settings").doc("app").set({
+      upiId: "owner@upi",
+      upiName: "Firebattle",
+      adminPhone: "9876543210",
+      updatedAt: pastDate(60000),
+    });
+    await db.collection("users").doc(BOB_UID).set({
+      userId: BOB_UID,
+      email: "bob@example.com",
+      ign: "BobLegacy",
+      gameUid: "333444",
+      phone: "9876543211",
+      wallet: 306,
+      winningBalance: 0,
+      lastPassClaimId: `${BOB_UID}_FREE_4`,
+      createdAt: pastDate(100000),
+      updatedAt: pastDate(100000),
+    });
+  });
+
+  const skewBuyTime = pastDate(1000);
+  const badSpoofExp = new Date(skewBuyTime.getTime() + (30 * 24 + 48) * 60 * 60 * 1000);
+  {
+    const spoofBatch = bobDb.batch();
+    spoofBatch.set(bobDb.collection("vipPasses").doc("vip_bob_spoof"), {
+      userId: BOB_UID,
+      ign: "BobLegacy",
+      pricePaid: 49,
+      durationDays: 30,
+      purchasedAt: skewBuyTime,
+      expiresAt: badSpoofExp,
+    });
+    spoofBatch.update(bobDb.collection("users").doc(BOB_UID), {
+      wallet: 257,
+      winningBalance: 0,
+      vipExpiresAt: badSpoofExp,
+      vipPassCount: 1,
+      vipTotalSpent: 49,
+      lastVipPassId: "vip_bob_spoof",
+      updatedAt: skewBuyTime,
+    });
+    await assertFails(spoofBatch.commit());
+  }
+
+  const skewedOkExp = new Date(skewBuyTime.getTime() + (30 * 24 + 6) * 60 * 60 * 1000);
+  {
+    const okLegacyBatch = bobDb.batch();
+    okLegacyBatch.set(bobDb.collection("vipPasses").doc("vip_bob_legacy"), {
+      userId: BOB_UID,
+      ign: "BobLegacy",
+      pricePaid: 49,
+      durationDays: 30,
+      purchasedAt: skewBuyTime,
+      expiresAt: skewedOkExp,
+    });
+    okLegacyBatch.update(bobDb.collection("users").doc(BOB_UID), {
+      wallet: 257,
+      winningBalance: 0,
+      vipExpiresAt: skewedOkExp,
+      vipPassCount: 1,
+      vipTotalSpent: 49,
+      lastVipPassId: "vip_bob_legacy",
+      updatedAt: skewBuyTime,
+    });
+    await assertSucceeds(okLegacyBatch.commit());
+  }
 });
 
 test("VIP Perks: 50% Withdrawal Fee Discount & 2X Daily Mystery Scratch", async () => {
