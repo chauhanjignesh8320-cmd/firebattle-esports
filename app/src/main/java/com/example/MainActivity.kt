@@ -294,6 +294,7 @@ private fun AuthenticatedArenaShell(
     val depositsState by playerViewModel.myDepositsState.collectAsStateWithLifecycle()
     val withdrawalsState by playerViewModel.myWithdrawalsState.collectAsStateWithLifecycle()
     val referralsState by playerViewModel.myReferralsState.collectAsStateWithLifecycle()
+    val referralMilestonesState by playerViewModel.myReferralMilestonesState.collectAsStateWithLifecycle()
     val adRewardState by playerViewModel.adRewardState.collectAsStateWithLifecycle()
     val dailyBonusState by playerViewModel.dailyBonusState.collectAsStateWithLifecycle()
     val activeTasksState by playerViewModel.activeTasksState.collectAsStateWithLifecycle()
@@ -802,6 +803,7 @@ private fun AuthenticatedArenaShell(
                                 depositsState = depositsState,
                                 withdrawalsState = withdrawalsState,
                                 referralsState = referralsState,
+                                referralMilestonesState = referralMilestonesState,
                                 adRewardState = (adRewardState as? UiState.Success)?.data,
                                 dailyBonusState = (dailyBonusState as? UiState.Success)?.data,
                                 activeTasks = (activeTasksState as? UiState.Success)?.data.orEmpty(),
@@ -831,6 +833,9 @@ private fun AuthenticatedArenaShell(
                                         onSuccess()
                                     }
                                 },
+                                onClaimReferralMilestone = { tier ->
+                                    playerViewModel.claimReferralMilestone(tier)
+                                },
                                 onClaimWatchedAdReward = {
                                     playerViewModel.claimWatchedAdReward()
                                 },
@@ -839,6 +844,9 @@ private fun AuthenticatedArenaShell(
                                 },
                                 onClaimSpinReward = { prize, isAdSpin ->
                                     playerViewModel.claimSpinReward(prize, isAdSpin)
+                                },
+                                onClaimScratchReward = { prize ->
+                                    playerViewModel.claimScratchReward(prize)
                                 },
                                 onSubmitTaskClaim = { task, proofText, onSuccess ->
                                     playerViewModel.submitTaskClaim(task, profile, proofText, onSuccess)

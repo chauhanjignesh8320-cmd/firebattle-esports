@@ -112,6 +112,7 @@ import com.example.data.model.MatchMode
 import com.example.data.model.MatchRegistration
 import com.example.data.model.MatchStatus
 import com.example.data.model.PlayerTab
+import com.example.data.model.ReferralMilestoneClaim
 import com.example.data.model.ReferralRecord
 import com.example.data.model.TaskClaim
 import com.example.data.model.TeamFormat
@@ -163,6 +164,7 @@ fun PlayerDashboardScreen(
     depositsState: UiState<List<DepositRequest>>,
     withdrawalsState: UiState<List<WithdrawalRequest>>,
     referralsState: UiState<List<ReferralRecord>>,
+    referralMilestonesState: UiState<List<ReferralMilestoneClaim>> = UiState.Success(emptyList()),
     adRewardState: AdRewardState? = null,
     dailyBonusState: DailyBonusState? = null,
     activeTasks: List<AppTask> = emptyList(),
@@ -181,9 +183,11 @@ fun PlayerDashboardScreen(
     onVerifyPhonePeOrder: ((String, (String, String) -> Unit) -> Unit)? = null,
     onSubmitWithdrawal: (amountText: String, upiId: String, onSuccess: () -> Unit) -> Unit,
     onApplyReferralCode: (code: String, onSuccess: () -> Unit) -> Unit,
+    onClaimReferralMilestone: (Long) -> Unit = {},
     onClaimWatchedAdReward: () -> Unit = {},
     onClaimDailyCheckIn: () -> Unit = {},
     onClaimSpinReward: (Long, Boolean) -> Unit = { _, _ -> },
+    onClaimScratchReward: (Long) -> Unit = {},
     onSubmitTaskClaim: (AppTask, String, () -> Unit) -> Unit = { _, _, _ -> },
     onUpdateProfile: (ign: String, gameUid: String, phone: String, onSuccess: () -> Unit) -> Unit,
     onCopyFeedback: (String) -> Unit,
@@ -236,6 +240,7 @@ fun PlayerDashboardScreen(
             onClaimWatchedAdReward = onClaimWatchedAdReward,
             onClaimDailyCheckIn = onClaimDailyCheckIn,
             onClaimSpinReward = onClaimSpinReward,
+            onClaimScratchReward = onClaimScratchReward,
             onSubmitTaskClaim = onSubmitTaskClaim,
             onBackToHome = { onSetShowEarnArena(false) },
             onOpenWallet = {
@@ -301,6 +306,7 @@ fun PlayerDashboardScreen(
                             depositsState = depositsState,
                             withdrawalsState = withdrawalsState,
                             referralsState = referralsState,
+                            referralMilestonesState = referralMilestonesState,
                             adRewardState = adRewardState,
                             dailyBonusState = dailyBonusState,
                             activeTasks = activeTasks,
@@ -318,6 +324,7 @@ fun PlayerDashboardScreen(
                             onVerifyPhonePeOrder = onVerifyPhonePeOrder,
                             onSubmitWithdrawal = onSubmitWithdrawal,
                             onApplyReferralCode = onApplyReferralCode,
+                            onClaimReferralMilestone = onClaimReferralMilestone,
                             onUpdateProfile = onUpdateProfile,
                             onOpenAlerts = { showAlertsDialog = true },
                             onCopyFeedback = onCopyFeedback,
@@ -378,6 +385,7 @@ fun PlayerDashboardScreen(
                     depositsState = depositsState,
                     withdrawalsState = withdrawalsState,
                     referralsState = referralsState,
+                    referralMilestonesState = referralMilestonesState,
                     adRewardState = adRewardState,
                     dailyBonusState = dailyBonusState,
                     activeTasks = activeTasks,
@@ -395,6 +403,7 @@ fun PlayerDashboardScreen(
                     onVerifyPhonePeOrder = onVerifyPhonePeOrder,
                     onSubmitWithdrawal = onSubmitWithdrawal,
                     onApplyReferralCode = onApplyReferralCode,
+                    onClaimReferralMilestone = onClaimReferralMilestone,
                     onUpdateProfile = onUpdateProfile,
                     onOpenAlerts = { showAlertsDialog = true },
                     onCopyFeedback = onCopyFeedback,
@@ -559,6 +568,7 @@ private fun PlayerTabContent(
     depositsState: UiState<List<DepositRequest>>,
     withdrawalsState: UiState<List<WithdrawalRequest>>,
     referralsState: UiState<List<ReferralRecord>>,
+    referralMilestonesState: UiState<List<ReferralMilestoneClaim>> = UiState.Success(emptyList()),
     adRewardState: AdRewardState? = null,
     dailyBonusState: DailyBonusState? = null,
     activeTasks: List<AppTask> = emptyList(),
@@ -576,6 +586,7 @@ private fun PlayerTabContent(
     onVerifyPhonePeOrder: ((String, (String, String) -> Unit) -> Unit)? = null,
     onSubmitWithdrawal: (String, String, () -> Unit) -> Unit,
     onApplyReferralCode: (String, () -> Unit) -> Unit,
+    onClaimReferralMilestone: (Long) -> Unit = {},
     onUpdateProfile: (String, String, String, () -> Unit) -> Unit,
     onOpenAlerts: () -> Unit = {},
     onCopyFeedback: (String) -> Unit,
@@ -585,6 +596,7 @@ private fun PlayerTabContent(
     val joinedCount = (joinedMatchIdsState as? UiState.Success)?.data?.size ?: 0
     val completedMatchesList = (completedMatchesState as? UiState.Success)?.data.orEmpty()
     val myRegistrationsList = (myRegistrationsListState as? UiState.Success)?.data.orEmpty()
+    val milestoneClaimsList = (referralMilestonesState as? UiState.Success)?.data.orEmpty()
     when (selectedTab) {
         PlayerTab.TOURNAMENTS -> TournamentsSection(
             profile = profile,
@@ -596,12 +608,14 @@ private fun PlayerTabContent(
             adRewardState = adRewardState,
             dailyBonusState = dailyBonusState,
             activeTasks = activeTasks,
+            milestoneClaims = milestoneClaimsList,
             isBusy = isBusy,
             onSelectTab = onSelectTab,
             onOpenEarnHub = onOpenEarnHub,
             onEditProfile = onEditProfile,
             onRequestJoin = onRequestJoin,
             onInspectMatch = onInspectMatch,
+            onClaimMilestone = onClaimReferralMilestone,
             onCopyFeedback = onCopyFeedback,
             modifier = modifier
         )
@@ -631,10 +645,12 @@ private fun PlayerTabContent(
             profile = profile,
             settingsState = settingsState,
             referralsState = referralsState,
+            milestoneClaimsState = referralMilestonesState,
             initialReferralCode = initialReferralCode,
             referralDeepLinkTrigger = referralDeepLinkTrigger,
             isBusy = isBusy,
             onApplyReferralCode = onApplyReferralCode,
+            onClaimMilestone = onClaimReferralMilestone,
             onCopyFeedback = onCopyFeedback,
             modifier = modifier
         )
@@ -747,12 +763,14 @@ private fun TournamentsSection(
     adRewardState: AdRewardState? = null,
     dailyBonusState: DailyBonusState? = null,
     activeTasks: List<AppTask> = emptyList(),
+    milestoneClaims: List<ReferralMilestoneClaim> = emptyList(),
     isBusy: Boolean,
     onSelectTab: (PlayerTab) -> Unit,
     onOpenEarnHub: () -> Unit = {},
     onEditProfile: () -> Unit,
     onRequestJoin: (TournamentMatch) -> Unit,
     onInspectMatch: (TournamentMatch) -> Unit,
+    onClaimMilestone: (Long) -> Unit = {},
     onCopyFeedback: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -822,6 +840,8 @@ private fun TournamentsSection(
             adRewardState = adRewardState,
             dailyBonusState = dailyBonusState,
             activeTasks = activeTasks,
+            milestoneClaims = milestoneClaims,
+            isBusy = isBusy,
             onOpenArenaFilter = { selection ->
                 feedFilter = when {
                     selection.feed == "Results" -> "Results"
@@ -835,6 +855,8 @@ private fun TournamentsSection(
                 activeCategoryTitle = selection.title
                 showArenaList = true
             },
+            onInspectMatch = onInspectMatch,
+            onClaimMilestone = onClaimMilestone,
             onOpenEarnHub = onOpenEarnHub,
             onOpenWallet = { onSelectTab(PlayerTab.WALLET) },
             onOpenRefer = { onSelectTab(PlayerTab.REFER) },

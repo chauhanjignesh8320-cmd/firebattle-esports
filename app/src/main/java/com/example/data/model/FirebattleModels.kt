@@ -289,6 +289,10 @@ data class DailyBonusState(
     val adSpinsToday: Long = 0L,
     val totalSpins: Long = 0L,
     val totalSpinEarnings: Long = 0L,
+    val scratchDayStartAt: Timestamp? = null,
+    val scratchesToday: Long = 0L,
+    val totalScratches: Long = 0L,
+    val totalScratchEarnings: Long = 0L,
     val lastClaimType: String = "",
     val lastClaimAmount: Long = 0L,
     val lastClaimAt: Timestamp? = null,
@@ -335,6 +339,16 @@ data class DailyBonusState(
         val startMs = spinDayStartAt?.toDate()?.time ?: return 0L
         return (startMs + 86_402_000L - nowMillis).coerceAtLeast(0L)
     }
+
+    fun canScratchNow(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        val startMs = scratchDayStartAt?.toDate()?.time ?: return true
+        return (nowMillis - startMs) >= 86_402_000L
+    }
+
+    fun millisUntilScratchReset(nowMillis: Long = System.currentTimeMillis()): Long {
+        val startMs = scratchDayStartAt?.toDate()?.time ?: return 0L
+        return (startMs + 86_402_000L - nowMillis).coerceAtLeast(0L)
+    }
 }
 
 @Keep
@@ -348,6 +362,57 @@ data class ReferralRecord(
     val bonusAmount: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null
 )
+
+@Keep
+@IgnoreExtraProperties
+data class ReferralMilestoneClaim(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val tier: Long = 0L,
+    val bonusAmount: Long = 0L,
+    val referralCountAtClaim: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+data class SquadMilestoneTier(
+    val requiredReferrals: Long,
+    val bonusAmount: Long,
+    val badgeTitle: String
+)
+
+val SQUAD_MILESTONE_TIERS: List<SquadMilestoneTier> = listOf(
+    SquadMilestoneTier(requiredReferrals = 1L, bonusAmount = 5L, badgeTitle = "Rookie Recruiter"),
+    SquadMilestoneTier(requiredReferrals = 3L, bonusAmount = 20L, badgeTitle = "Squad Captain"),
+    SquadMilestoneTier(requiredReferrals = 5L, bonusAmount = 40L, badgeTitle = "Clan Leader"),
+    SquadMilestoneTier(requiredReferrals = 10L, bonusAmount = 100L, badgeTitle = "Pro Promoter")
+)
+
+fun squadMilestoneBonusForTier(tier: Long): Long =
+    SQUAD_MILESTONE_TIERS.firstOrNull { it.requiredReferrals == tier }?.bonusAmount ?: 0L
+
+data class ArenaCareerRank(
+    val title: String,
+    val points: Long,
+    val nextTierTitle: String,
+    val nextTierPoints: Long
+)
+
+fun computeArenaCareerRank(
+    matchesPlayed: Int,
+    totalKills: Long,
+    totalPrizeWon: Long,
+    referralCount: Long
+): ArenaCareerRank {
+    val pts = (matchesPlayed * 20L) + (totalKills * 15L) + (totalPrizeWon / 5L) + (referralCount * 35L)
+    return when {
+        pts >= 1000L -> ArenaCareerRank("Grandmaster", pts, "Max Rank", 1000L)
+        pts >= 550L -> ArenaCareerRank("Heroic", pts, "Grandmaster", 1000L)
+        pts >= 280L -> ArenaCareerRank("Elite", pts, "Heroic", 550L)
+        pts >= 130L -> ArenaCareerRank("Warrior", pts, "Elite", 280L)
+        pts >= 40L -> ArenaCareerRank("Fighter", pts, "Warrior", 130L)
+        else -> ArenaCareerRank("Rookie", pts, "Fighter", 40L)
+    }
+}
 
 @Keep
 @IgnoreExtraProperties

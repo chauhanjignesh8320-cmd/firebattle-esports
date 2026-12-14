@@ -18,11 +18,13 @@ import com.example.data.model.DepositRequest
 import com.example.data.model.MatchRegistration
 import com.example.data.model.MatchStatus
 import com.example.data.model.OwnerPayout
+import com.example.data.model.ReferralMilestoneClaim
 import com.example.data.model.ReferralRecord
 import com.example.data.model.TaskClaim
 import com.example.data.model.TournamentMatch
 import com.example.data.model.UserProfile
 import com.example.data.model.WithdrawalRequest
+import com.example.data.model.squadMilestoneBonusForTier
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
@@ -396,6 +398,20 @@ class FirebattleRepository(
                 .map { snapshot ->
                     snapshot.toObjects(ReferralRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                         .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                }
+                .catch { error -> handleStreamError(error, OperationType.LIST, path, uid) }
+        )
+    }
+
+    fun observeMyReferralMilestones(uid: String): Flow<List<ReferralMilestoneClaim>> = flow {
+        val path = "referralMilestones"
+        emitAll(
+            db.collection("referralMilestones")
+                .whereEqualTo("userId", uid)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(ReferralMilestoneClaim::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedBy { it.tier }
                 }
                 .catch { error -> handleStreamError(error, OperationType.LIST, path, uid) }
         )
@@ -1913,6 +1929,154 @@ class FirebattleRepository(
                     )
                 )
                 finalPrize
+            }.await()
+            Result.success(credited)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun claimScratchRewardAtomic(prizeAmount: Long): Result<Long> {
+        val uid = try {
+            requireUserId()
+        } catch (e: Exception) {
+            return Result.failure(e)
+        }
+        val path = "dailyBonusStates/$uid"
+        return try {
+            val safePrize = prizeAmount.coerceIn(1L, 10L)
+            val userRef = db.collection("users").document(uid)
+            val bonusRef = db.collection("dailyBonusStates").document(uid)
+
+            val credited = db.runTransaction { tx ->
+                val userSnap = tx.get(userRef)
+                val bonusSnap = tx.get(bonusRef)
+                if (!userSnap.exists()) throw IllegalStateException("Player profile not found.")
+                val currentWallet = userSnap.getLong("wallet") ?: 0L
+                val updatedWallet = (currentWallet + safePrize).coerceAtMost(10_000_000L)
+
+                if (!bonusSnap.exists()) {
+                    tx.set(
+                        bonusRef,
+                        mapOf(
+                            "userId" to uid,
+                            "streakCount" to 0L,
+                            "totalCheckIns" to 0L,
+                            "totalStreakEarnings" to 0L,
+                            "freeSpinsToday" to 0L,
+                            "adSpinsToday" to 0L,
+                            "totalSpins" to 0L,
+                            "totalSpinEarnings" to 0L,
+                            "scratchDayStartAt" to FieldValue.serverTimestamp(),
+                            "scratchesToday" to 1L,
+                            "totalScratches" to 1L,
+                            "totalScratchEarnings" to safePrize,
+                            "lastClaimType" to "SCRATCH_FREE",
+                            "lastClaimAmount" to safePrize,
+                            "lastClaimAt" to FieldValue.serverTimestamp(),
+                            "totalClaimCount" to 1L
+                        )
+                    )
+                } else {
+                    val nowMs = System.currentTimeMillis()
+                    val lastClaimMs = bonusSnap.getTimestamp("lastClaimAt")?.toDate()?.time ?: 0L
+                    if (nowMs - lastClaimMs < 4_500L) {
+                        throw IllegalStateException("Please wait a few seconds before claiming again.")
+                    }
+                    val existingScratchStart = bonusSnap.getTimestamp("scratchDayStartAt")
+                    val scratchStartMs = existingScratchStart?.toDate()?.time ?: 0L
+                    if (existingScratchStart != null && (nowMs - scratchStartMs) < 86_402_000L) {
+                        throw IllegalStateException("Today's mystery scratch card is already claimed! Come back tomorrow.")
+                    }
+                    val prevTotalScratches = bonusSnap.getLong("totalScratches") ?: 0L
+                    val prevTotalScratchEarnings = bonusSnap.getLong("totalScratchEarnings") ?: 0L
+                    val prevTotalClaims = bonusSnap.getLong("totalClaimCount") ?: 0L
+
+                    tx.update(
+                        bonusRef,
+                        mapOf(
+                            "scratchDayStartAt" to FieldValue.serverTimestamp(),
+                            "scratchesToday" to 1L,
+                            "totalScratches" to (prevTotalScratches + 1L),
+                            "totalScratchEarnings" to (prevTotalScratchEarnings + safePrize),
+                            "lastClaimType" to "SCRATCH_FREE",
+                            "lastClaimAmount" to safePrize,
+                            "lastClaimAt" to FieldValue.serverTimestamp(),
+                            "totalClaimCount" to (prevTotalClaims + 1L)
+                        )
+                    )
+                }
+
+                tx.update(
+                    userRef,
+                    mapOf(
+                        "wallet" to updatedWallet,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                safePrize
+            }.await()
+            Result.success(credited)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun claimReferralMilestoneAtomic(tier: Long): Result<Long> {
+        val uid = try {
+            requireUserId()
+        } catch (e: Exception) {
+            return Result.failure(e)
+        }
+        val expectedBonus = squadMilestoneBonusForTier(tier)
+        if (expectedBonus <= 0L) {
+            return Result.failure(IllegalArgumentException("Unknown squad milestone tier."))
+        }
+        val docId = "${uid}_$tier"
+        val path = "referralMilestones/$docId"
+        return try {
+            val userRef = db.collection("users").document(uid)
+            val claimRef = db.collection("referralMilestones").document(docId)
+
+            val credited = db.runTransaction { tx ->
+                val userSnap = tx.get(userRef)
+                val claimSnap = tx.get(claimRef)
+
+                if (!userSnap.exists()) throw IllegalStateException("Player profile not found.")
+                if (claimSnap.exists()) throw IllegalStateException("This squad milestone reward is already claimed.")
+
+                val currentReferrals = userSnap.getLong("referralCount") ?: 0L
+                if (currentReferrals < tier) {
+                    throw IllegalStateException("Invite ${tier - currentReferrals} more friend(s) to unlock this bonus.")
+                }
+
+                val currentWallet = userSnap.getLong("wallet") ?: 0L
+                val updatedWallet = (currentWallet + expectedBonus).coerceAtMost(10_000_000L)
+
+                tx.set(
+                    claimRef,
+                    mapOf(
+                        "userId" to uid,
+                        "tier" to tier,
+                        "bonusAmount" to expectedBonus,
+                        "referralCountAtClaim" to currentReferrals,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.update(
+                    userRef,
+                    mapOf(
+                        "wallet" to updatedWallet,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                expectedBonus
             }.await()
             Result.success(credited)
         } catch (e: CancellationException) {

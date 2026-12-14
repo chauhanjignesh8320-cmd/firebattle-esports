@@ -14,6 +14,7 @@ import com.example.data.model.AppTask
 import com.example.data.model.DailyBonusState
 import com.example.data.model.DepositRequest
 import com.example.data.model.MatchRegistration
+import com.example.data.model.ReferralMilestoneClaim
 import com.example.data.model.ReferralRecord
 import com.example.data.model.TaskClaim
 import com.example.data.model.TournamentMatch
@@ -100,6 +101,10 @@ class PlayerViewModel(
     val myReferralsState: StateFlow<UiState<List<ReferralRecord>>> = repository.observeMyReferrals(currentUserId)
         .toUiState("referrals")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Loading)
+
+    val myReferralMilestonesState: StateFlow<UiState<List<ReferralMilestoneClaim>>> = repository.observeMyReferralMilestones(currentUserId)
+        .toUiState("referral milestones")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
 
     val adRewardState: StateFlow<UiState<AdRewardState?>> = repository.observeAdRewardState(currentUserId)
         .toUiState("ad rewards")
@@ -238,6 +243,48 @@ class PlayerViewModel(
                     },
                     onFailure = { err ->
                         _events.tryEmit(err.localizedMessage ?: "Could not claim spin reward right now.")
+                    }
+                )
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun claimScratchReward(prizeAmount: Long, onCredited: (Long) -> Unit = {}) {
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val result = repository.claimScratchRewardAtomic(prizeAmount)
+                result.fold(
+                    onSuccess = { credited ->
+                        _events.tryEmit("🎟️ Mystery Scratch Won ₹$credited Bonus!")
+                        onCredited(credited)
+                    },
+                    onFailure = { err ->
+                        _events.tryEmit(err.localizedMessage ?: "Could not claim scratch reward right now.")
+                    }
+                )
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun claimReferralMilestone(tier: Long, onCredited: (Long) -> Unit = {}) {
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val result = repository.claimReferralMilestoneAtomic(tier)
+                result.fold(
+                    onSuccess = { credited ->
+                        _events.tryEmit("🏆 Squad Milestone Unlocked! +₹$credited Bonus credited to wallet!")
+                        onCredited(credited)
+                    },
+                    onFailure = { err ->
+                        _events.tryEmit(err.localizedMessage ?: "Could not claim milestone reward right now.")
                     }
                 )
             } finally {

@@ -250,7 +250,11 @@ service cloud.firestore {
              data.adSpinsToday is int && data.adSpinsToday >= 0 && data.adSpinsToday <= 10 &&
              data.totalSpins is int && data.totalSpins >= 0 && data.totalSpins <= 1000000 &&
              data.totalSpinEarnings is int && data.totalSpinEarnings >= 0 && data.totalSpinEarnings <= 10000000 &&
-             (data.lastClaimType == 'CHECKIN' || data.lastClaimType == 'SPIN_FREE' || data.lastClaimType == 'SPIN_AD') &&
+             (!('scratchDayStartAt' in data) || data.scratchDayStartAt is timestamp) &&
+             (!('scratchesToday' in data) || (data.scratchesToday is int && data.scratchesToday >= 0 && data.scratchesToday <= 5)) &&
+             (!('totalScratches' in data) || (data.totalScratches is int && data.totalScratches >= 0 && data.totalScratches <= 1000000)) &&
+             (!('totalScratchEarnings' in data) || (data.totalScratchEarnings is int && data.totalScratchEarnings >= 0 && data.totalScratchEarnings <= 10000000)) &&
+             (data.lastClaimType == 'CHECKIN' || data.lastClaimType == 'SPIN_FREE' || data.lastClaimType == 'SPIN_AD' || data.lastClaimType == 'SCRATCH_FREE') &&
              data.lastClaimAmount is int && data.lastClaimAmount >= 1 && data.lastClaimAmount <= 50 &&
              data.lastClaimAt is timestamp &&
              data.totalClaimCount is int && data.totalClaimCount >= 1 && data.totalClaimCount <= 2000000;
@@ -280,11 +284,13 @@ service cloud.firestore {
              'lastCheckInAt' in d &&
              d.lastCheckInAt <= request.time &&
              !('spinDayStartAt' in d) &&
+             !('scratchDayStartAt' in d) &&
              d.streakCount == 1 &&
              d.totalCheckIns == 1 &&
              d.lastClaimAmount == baseReward &&
              d.totalStreakEarnings == baseReward &&
-             d.freeSpinsToday == 0 && d.adSpinsToday == 0 && d.totalSpins == 0 && d.totalSpinEarnings == 0;
+             d.freeSpinsToday == 0 && d.adSpinsToday == 0 && d.totalSpins == 0 && d.totalSpinEarnings == 0 &&
+             d.get('scratchesToday', 0) == 0 && d.get('totalScratches', 0) == 0 && d.get('totalScratchEarnings', 0) == 0;
     }
 
     function isValidSpinCreate(d, settings) {
@@ -297,12 +303,27 @@ service cloud.firestore {
              'spinDayStartAt' in d &&
              d.spinDayStartAt <= request.time &&
              !('lastCheckInAt' in d) &&
+             !('scratchDayStartAt' in d) &&
              d.streakCount == 0 && d.totalCheckIns == 0 && d.totalStreakEarnings == 0 &&
              d.totalSpins == 1 &&
              d.lastClaimAmount >= 1 && d.lastClaimAmount <= spinMax &&
              d.totalSpinEarnings == d.lastClaimAmount &&
+             d.get('scratchesToday', 0) == 0 && d.get('totalScratches', 0) == 0 && d.get('totalScratchEarnings', 0) == 0 &&
              ((d.lastClaimType == 'SPIN_FREE' && freeSpinLim >= 1 && d.freeSpinsToday == 1 && d.adSpinsToday == 0) ||
               (d.lastClaimType == 'SPIN_AD' && adsOn && adSpinLim >= 1 && d.adSpinsToday == 1 && d.freeSpinsToday == 0));
+    }
+
+    function isValidScratchCreate(d) {
+      return 'scratchDayStartAt' in d &&
+             d.scratchDayStartAt <= request.time &&
+             !('lastCheckInAt' in d) &&
+             !('spinDayStartAt' in d) &&
+             d.streakCount == 0 && d.totalCheckIns == 0 && d.totalStreakEarnings == 0 &&
+             d.freeSpinsToday == 0 && d.adSpinsToday == 0 && d.totalSpins == 0 && d.totalSpinEarnings == 0 &&
+             d.get('scratchesToday', 0) == 1 &&
+             d.get('totalScratches', 0) == 1 &&
+             d.lastClaimAmount >= 1 && d.lastClaimAmount <= 10 &&
+             d.get('totalScratchEarnings', 0) == d.lastClaimAmount;
     }
 
     function canCreateDailyBonusState(userId) {
@@ -314,12 +335,13 @@ service cloud.firestore {
              request.auth.uid == userId &&
              d.userId == request.auth.uid &&
              d.keys().hasAll(['userId', 'streakCount', 'totalCheckIns', 'totalStreakEarnings', 'freeSpinsToday', 'adSpinsToday', 'totalSpins', 'totalSpinEarnings', 'lastClaimType', 'lastClaimAmount', 'lastClaimAt', 'totalClaimCount']) &&
-             d.keys().hasOnly(['userId', 'streakCount', 'lastCheckInAt', 'totalCheckIns', 'totalStreakEarnings', 'spinDayStartAt', 'freeSpinsToday', 'adSpinsToday', 'totalSpins', 'totalSpinEarnings', 'lastClaimType', 'lastClaimAmount', 'lastClaimAt', 'totalClaimCount']) &&
+             d.keys().hasOnly(['userId', 'streakCount', 'lastCheckInAt', 'totalCheckIns', 'totalStreakEarnings', 'spinDayStartAt', 'freeSpinsToday', 'adSpinsToday', 'totalSpins', 'totalSpinEarnings', 'scratchDayStartAt', 'scratchesToday', 'totalScratches', 'totalScratchEarnings', 'lastClaimType', 'lastClaimAmount', 'lastClaimAt', 'totalClaimCount']) &&
              isValidDailyBonusState(d) &&
              d.lastClaimAt <= request.time &&
              d.totalClaimCount == 1 &&
              ((d.lastClaimType == 'CHECKIN' && isValidCheckInCreate(d, settings)) ||
-              ((d.lastClaimType == 'SPIN_FREE' || d.lastClaimType == 'SPIN_AD') && isValidSpinCreate(d, settings))) &&
+              ((d.lastClaimType == 'SPIN_FREE' || d.lastClaimType == 'SPIN_AD') && isValidSpinCreate(d, settings)) ||
+              (d.lastClaimType == 'SCRATCH_FREE' && isValidScratchCreate(d))) &&
              exists(userRef) &&
              getAfter(userRef).data.wallet == get(userRef).data.wallet + d.lastClaimAmount;
     }
@@ -341,10 +363,14 @@ service cloud.firestore {
              d.lastClaimAmount == expectedReward &&
              d.totalStreakEarnings == prev.totalStreakEarnings + expectedReward &&
              !('spinDayStartAt' in changed) &&
+             !('scratchDayStartAt' in changed) &&
              d.freeSpinsToday == prev.freeSpinsToday &&
              d.adSpinsToday == prev.adSpinsToday &&
              d.totalSpins == prev.totalSpins &&
-             d.totalSpinEarnings == prev.totalSpinEarnings;
+             d.totalSpinEarnings == prev.totalSpinEarnings &&
+             d.get('scratchesToday', 0) == prev.get('scratchesToday', 0) &&
+             d.get('totalScratches', 0) == prev.get('totalScratches', 0) &&
+             d.get('totalScratchEarnings', 0) == prev.get('totalScratchEarnings', 0);
     }
 
     function isValidSpinUpdate(d, prev, changed, settings) {
@@ -362,9 +388,13 @@ service cloud.firestore {
              d.totalSpins == prev.totalSpins + 1 &&
              d.totalSpinEarnings == prev.totalSpinEarnings + d.lastClaimAmount &&
              !('lastCheckInAt' in changed) &&
+             !('scratchDayStartAt' in changed) &&
              d.streakCount == prev.streakCount &&
              d.totalCheckIns == prev.totalCheckIns &&
              d.totalStreakEarnings == prev.totalStreakEarnings &&
+             d.get('scratchesToday', 0) == prev.get('scratchesToday', 0) &&
+             d.get('totalScratches', 0) == prev.get('totalScratches', 0) &&
+             d.get('totalScratchEarnings', 0) == prev.get('totalScratchEarnings', 0) &&
              (nextSpinWindow
                ? ((!hasSpun || d.spinDayStartAt >= prev.spinDayStartAt + duration.value(24, 'h')) &&
                   ((d.lastClaimType == 'SPIN_FREE' && freeSpinLim >= 1 && d.freeSpinsToday == 1 && d.adSpinsToday == 0) ||
@@ -372,6 +402,28 @@ service cloud.firestore {
                : (d.spinDayStartAt == prev.spinDayStartAt &&
                   ((d.lastClaimType == 'SPIN_FREE' && d.freeSpinsToday == prev.freeSpinsToday + 1 && d.freeSpinsToday <= freeSpinLim && d.adSpinsToday == prev.adSpinsToday) ||
                    (d.lastClaimType == 'SPIN_AD' && adsOn && d.adSpinsToday == prev.adSpinsToday + 1 && d.adSpinsToday <= adSpinLim && d.freeSpinsToday == prev.freeSpinsToday))));
+    }
+
+    function isValidScratchUpdate(d, prev, changed) {
+      let hasScratched = 'scratchDayStartAt' in prev;
+      let nextScratchWindow = !hasScratched || request.time >= prev.scratchDayStartAt + duration.value(24, 'h');
+      return nextScratchWindow &&
+             'scratchDayStartAt' in d &&
+             d.scratchDayStartAt <= request.time &&
+             (!hasScratched || d.scratchDayStartAt >= prev.scratchDayStartAt + duration.value(24, 'h')) &&
+             d.get('scratchesToday', 0) == 1 &&
+             d.get('totalScratches', 0) == prev.get('totalScratches', 0) + 1 &&
+             d.lastClaimAmount >= 1 && d.lastClaimAmount <= 10 &&
+             d.get('totalScratchEarnings', 0) == prev.get('totalScratchEarnings', 0) + d.lastClaimAmount &&
+             !('lastCheckInAt' in changed) &&
+             !('spinDayStartAt' in changed) &&
+             d.streakCount == prev.streakCount &&
+             d.totalCheckIns == prev.totalCheckIns &&
+             d.totalStreakEarnings == prev.totalStreakEarnings &&
+             d.freeSpinsToday == prev.freeSpinsToday &&
+             d.adSpinsToday == prev.adSpinsToday &&
+             d.totalSpins == prev.totalSpins &&
+             d.totalSpinEarnings == prev.totalSpinEarnings;
     }
 
     function canUpdateDailyBonusState(userId) {
@@ -388,10 +440,25 @@ service cloud.firestore {
              d.lastClaimAt <= request.time &&
              d.totalClaimCount == prev.totalClaimCount + 1 &&
              request.time >= prev.lastClaimAt + duration.value(4, 's') &&
-             changed.hasOnly(['streakCount', 'lastCheckInAt', 'totalCheckIns', 'totalStreakEarnings', 'spinDayStartAt', 'freeSpinsToday', 'adSpinsToday', 'totalSpins', 'totalSpinEarnings', 'lastClaimType', 'lastClaimAmount', 'lastClaimAt', 'totalClaimCount']) &&
+             changed.hasOnly(['streakCount', 'lastCheckInAt', 'totalCheckIns', 'totalStreakEarnings', 'spinDayStartAt', 'freeSpinsToday', 'adSpinsToday', 'totalSpins', 'totalSpinEarnings', 'scratchDayStartAt', 'scratchesToday', 'totalScratches', 'totalScratchEarnings', 'lastClaimType', 'lastClaimAmount', 'lastClaimAt', 'totalClaimCount']) &&
              ((d.lastClaimType == 'CHECKIN' && isValidCheckInUpdate(d, prev, changed, settings)) ||
-              ((d.lastClaimType == 'SPIN_FREE' || d.lastClaimType == 'SPIN_AD') && isValidSpinUpdate(d, prev, changed, settings))) &&
+              ((d.lastClaimType == 'SPIN_FREE' || d.lastClaimType == 'SPIN_AD') && isValidSpinUpdate(d, prev, changed, settings)) ||
+              (d.lastClaimType == 'SCRATCH_FREE' && isValidScratchUpdate(d, prev, changed))) &&
              getAfter(userRef).data.wallet == get(userRef).data.wallet + d.lastClaimAmount;
+    }
+
+    function isMilestoneClaimedJustNow(userId, tierStr) {
+      let p = /databases/$(database)/documents/referralMilestones/$(userId + '_' + tierStr);
+      return !exists(p) &&
+             existsAfter(p) &&
+             incoming().wallet == existing().wallet + getAfter(p).data.bonusAmount;
+    }
+
+    function isValidReferralMilestoneWalletIncrement(userId) {
+      return isMilestoneClaimedJustNow(userId, '1') ||
+             isMilestoneClaimedJustNow(userId, '3') ||
+             isMilestoneClaimedJustNow(userId, '5') ||
+             isMilestoneClaimedJustNow(userId, '10');
     }
 
     function canCreateAdRewardState(userId) {
@@ -579,7 +646,9 @@ service cloud.firestore {
                           incoming().winningBalance == existing().get('winningBalance', 0) + get(/databases/$(database)/documents/ludoRooms/$(incoming().lastLudoRoomId)).data.prizePool) ||
                          (request.auth.uid == userId &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['wallet', 'updatedAt']) &&
-                          (isValidAdRewardWalletIncrement(userId) || isValidDailyBonusWalletIncrement(userId)))
+                          (isValidAdRewardWalletIncrement(userId) ||
+                           isValidDailyBonusWalletIncrement(userId) ||
+                           isValidReferralMilestoneWalletIncrement(userId)))
                        );
       allow delete: if false;
     }
@@ -1023,6 +1092,32 @@ service cloud.firestore {
                           incoming().diff(existing()).affectedKeys().hasOnly(['ign', 'phone', 'proofText', 'status', 'adminNote', 'updatedAt']))
                        );
       allow delete: if isAdmin() && isValidId(claimId);
+    }
+
+    match /referralMilestones/{claimId} {
+      allow get: if isSignedIn() && isValidId(claimId) && (
+                    isAdmin() ||
+                    (resource == null && claimId.matches('^' + request.auth.uid + '_(1|3|5|10)$')) ||
+                    (resource != null && resource.data.userId == request.auth.uid)
+                  );
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(claimId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().tier is int &&
+                       (incoming().tier == 1 || incoming().tier == 3 || incoming().tier == 5 || incoming().tier == 10) &&
+                       claimId == request.auth.uid + '_' + string(incoming().tier) &&
+                       incoming().bonusAmount is int &&
+                       incoming().bonusAmount == (incoming().tier == 1 ? 5 : (incoming().tier == 3 ? 20 : (incoming().tier == 5 ? 40 : 100))) &&
+                       incoming().referralCountAtClaim is int &&
+                       incoming().keys().hasAll(['userId', 'tier', 'bonusAmount', 'referralCountAtClaim', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'tier', 'bonusAmount', 'referralCountAtClaim', 'createdAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+                       get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('referralCount', 0) >= incoming().tier &&
+                       incoming().referralCountAtClaim == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('referralCount', 0) &&
+                       getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.wallet == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.wallet + incoming().bonusAmount;
+      allow update, delete: if false;
     }
   }
 }

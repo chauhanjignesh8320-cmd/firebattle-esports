@@ -203,16 +203,33 @@
         "adSpinsToday": { "type": "integer", "description": "Ad-unlocked extra spins used in the current 24h window." },
         "totalSpins": { "type": "integer", "description": "Lifetime spins completed." },
         "totalSpinEarnings": { "type": "integer", "description": "Lifetime INR bonus earned from Lucky Spin." },
-        "lastClaimType": { "type": "string", "enum": ["CHECKIN", "SPIN_FREE", "SPIN_AD"], "description": "Type of the most recent daily bonus claim." },
+        "scratchDayStartAt": { "type": "string", "format": "date-time", "description": "Server timestamp when the current 24h scratch window started." },
+        "scratchesToday": { "type": "integer", "description": "Free scratch cards claimed in the current 24h window." },
+        "totalScratches": { "type": "integer", "description": "Lifetime scratch cards claimed." },
+        "totalScratchEarnings": { "type": "integer", "description": "Lifetime INR bonus earned from Daily Mystery Scratch." },
+        "lastClaimType": { "type": "string", "enum": ["CHECKIN", "SPIN_FREE", "SPIN_AD", "SCRATCH_FREE"], "description": "Type of the most recent daily bonus claim." },
         "lastClaimAmount": { "type": "integer", "description": "INR bonus amount credited on the most recent claim." },
         "lastClaimAt": { "type": "string", "format": "date-time", "description": "Server timestamp of the most recent daily bonus claim." },
-        "totalClaimCount": { "type": "integer", "description": "Total number of check-in and spin claims." }
+        "totalClaimCount": { "type": "integer", "description": "Total number of check-in, spin, and scratch claims." }
       },
       "required": [
         "userId", "streakCount", "totalCheckIns", "totalStreakEarnings",
         "freeSpinsToday", "adSpinsToday", "totalSpins", "totalSpinEarnings",
         "lastClaimType", "lastClaimAmount", "lastClaimAt", "totalClaimCount"
       ]
+    },
+    "ReferralMilestone": {
+      "title": "ReferralMilestone",
+      "description": "Immutable claimed referral milestone reward keyed by {userId}_{tier}.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Player Firebase Auth UID." },
+        "tier": { "type": "integer", "enum": [1, 3, 5, 10], "description": "Friends joined milestone tier." },
+        "bonusAmount": { "type": "integer", "description": "Extra INR bonus credited for reaching this squad tier." },
+        "referralCountAtClaim": { "type": "integer", "description": "Player's verified referral count when claimed." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of milestone claim." }
+      },
+      "required": ["userId", "tier", "bonusAmount", "referralCountAtClaim", "createdAt"]
     },
     "UserProfile": {
       "title": "UserProfile",
@@ -792,6 +809,10 @@
     "/taskClaims/{claimId}": {
       "schema": { "$ref": "#/entities/TaskClaim" },
       "description": "Player verification claims keyed by {taskId}_{userId}."
+    },
+    "/referralMilestones/{claimId}": {
+      "schema": { "$ref": "#/entities/ReferralMilestone" },
+      "description": "Claimed squad referral milestone rewards keyed by {userId}_{tier}."
     }
   }
 }

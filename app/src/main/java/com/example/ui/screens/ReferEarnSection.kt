@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,14 +23,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -57,7 +61,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.AppSettings
+import com.example.data.model.ReferralMilestoneClaim
 import com.example.data.model.ReferralRecord
+import com.example.data.model.SQUAD_MILESTONE_TIERS
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.model.buildReferralInviteLink
@@ -72,6 +78,8 @@ import com.example.ui.theme.ArenaSlateDark
 import com.example.ui.theme.ArenaSlateSurface
 import com.example.ui.theme.BlazeOrange
 import com.example.ui.theme.BlazeOrangeContainer
+import com.example.ui.theme.CoinGold
+import com.example.ui.theme.ContestPurple
 import com.example.ui.theme.EmeraldWin
 import com.example.ui.theme.EmeraldWinContainer
 import com.example.ui.theme.JetBrainsMonoFamily
@@ -84,10 +92,12 @@ fun ReferEarnSection(
     profile: UserProfile,
     settingsState: UiState<AppSettings>,
     referralsState: UiState<List<ReferralRecord>>,
+    milestoneClaimsState: UiState<List<ReferralMilestoneClaim>> = UiState.Success(emptyList()),
     initialReferralCode: String = "",
     referralDeepLinkTrigger: Int = 0,
     isBusy: Boolean,
     onApplyReferralCode: (code: String, onSuccess: () -> Unit) -> Unit,
+    onClaimMilestone: (Long) -> Unit = {},
     onCopyFeedback: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -390,6 +400,232 @@ fun ReferEarnSection(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(stringResource(R.string.refer_share_invite), fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Squad Invite Milestones (1 / 3 / 5 / 10 Friends -> Extra Bonus Ladder)
+        item {
+            val milestoneClaims = (milestoneClaimsState as? UiState.Success)?.data.orEmpty()
+            val claimedTiers = remember(milestoneClaims) { milestoneClaims.map { it.tier }.toSet() }
+            val maxRequired = SQUAD_MILESTONE_TIERS.maxOf { it.requiredReferrals }.coerceAtLeast(1L)
+            val totalBonusPool = SQUAD_MILESTONE_TIERS.sumOf { it.bonusAmount }
+            val claimedBonusTotal = milestoneClaims.sumOf { it.bonusAmount }
+            val progressFraction = (profile.referralCount.toFloat() / maxRequired.toFloat()).coerceIn(0f, 1f)
+
+            Surface(
+                color = ArenaSlateDark,
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.5.dp, CoinGold.copy(alpha = 0.55f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("squad_milestones_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.EmojiEvents,
+                                contentDescription = stringResource(R.string.squad_milestones_title),
+                                tint = CoinGold,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.squad_milestones_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Surface(
+                            color = CoinGold.copy(alpha = 0.16f),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, CoinGold.copy(alpha = 0.45f))
+                        ) {
+                            Text(
+                                text = "₹$claimedBonusTotal / ₹$totalBonusPool",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = CoinGold,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Invite your Free Fire & BGMI squad to download & join with your code. Unlock up to ₹$totalBonusPool extra milestone cash!",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LinearProgressIndicator(
+                            progress = { progressFraction },
+                            color = CoinGold,
+                            trackColor = ArenaObsidian,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                        )
+                        Text(
+                            text = "${profile.referralCount} / $maxRequired Squad Invites Completed",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CoinGold,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    SQUAD_MILESTONE_TIERS.forEach { tier ->
+                        val isClaimed = tier.requiredReferrals in claimedTiers
+                        val isUnlocked = profile.referralCount >= tier.requiredReferrals
+                        val borderColor = when {
+                            isClaimed -> EmeraldWin.copy(alpha = 0.55f)
+                            isUnlocked -> CoinGold.copy(alpha = 0.75f)
+                            else -> ArenaSlateBorder
+                        }
+                        Surface(
+                            color = ArenaObsidian,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, borderColor),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Surface(
+                                    color = when {
+                                        isClaimed -> EmeraldWinContainer
+                                        isUnlocked -> CoinGold.copy(alpha = 0.2f)
+                                        else -> ArenaSlateSurface
+                                    },
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text(
+                                        text = "${tier.requiredReferrals}",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = when {
+                                            isClaimed -> EmeraldWin
+                                            isUnlocked -> CoinGold
+                                            else -> TextMuted
+                                        },
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                    )
+                                }
+
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = tier.badgeTitle,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = TextPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "${tier.requiredReferrals} Friend${if (tier.requiredReferrals > 1L) "s" else ""} • +₹${tier.bonusAmount} Extra Bonus",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (isClaimed || isUnlocked) EmeraldWin else TextSecondary
+                                    )
+                                }
+
+                                when {
+                                    isClaimed -> {
+                                        Surface(
+                                            color = EmeraldWinContainer,
+                                            shape = RoundedCornerShape(8.dp),
+                                            border = BorderStroke(1.dp, EmeraldWin.copy(alpha = 0.5f))
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.CheckCircle,
+                                                    contentDescription = "Claimed",
+                                                    tint = EmeraldWin,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                                Text(
+                                                    text = "CLAIMED",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = EmeraldWin,
+                                                    fontWeight = FontWeight.ExtraBold
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    isUnlocked -> {
+                                        Button(
+                                            onClick = { onClaimMilestone(tier.requiredReferrals) },
+                                            enabled = !isBusy,
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = CoinGold,
+                                                contentColor = ArenaObsidian
+                                            ),
+                                            shape = RoundedCornerShape(10.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("claim_milestone_tier_${tier.requiredReferrals}")
+                                        ) {
+                                            Text(
+                                                text = "CLAIM ₹${tier.bonusAmount}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.ExtraBold
+                                            )
+                                        }
+                                    }
+
+                                    else -> {
+                                        val remaining = (tier.requiredReferrals - profile.referralCount).coerceAtLeast(1L)
+                                        Surface(
+                                            color = ArenaSlateSurface,
+                                            shape = RoundedCornerShape(8.dp),
+                                            border = BorderStroke(1.dp, ArenaSlateBorder)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Lock,
+                                                    contentDescription = "Locked",
+                                                    tint = TextMuted,
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                                Text(
+                                                    text = "$remaining LEFT",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = TextMuted,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

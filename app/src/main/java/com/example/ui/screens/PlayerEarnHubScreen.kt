@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Casino
+import androidx.compose.material.icons.filled.ConfirmationNumber
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.PlayCircleFilled
 import androidx.compose.material.icons.filled.TaskAlt
@@ -63,6 +64,8 @@ import com.example.ui.components.DailyCheckInStreakCard
 import com.example.ui.components.EmptyArenaState
 import com.example.ui.components.InstallEarnTasksCard
 import com.example.ui.components.LuckySpinWheelDialog
+import com.example.ui.components.MysteryScratchDialog
+import com.example.ui.components.MysteryScratchPromoCard
 import com.example.ui.components.SpinWheelPromoCard
 import com.example.ui.theme.ArenaHeaderNavy
 import com.example.ui.theme.ArenaInkDark
@@ -121,10 +124,12 @@ fun EarnBonusSlotBannerCard(
         0L
     }
     val totalSpinsLeft = freeSpinsLeft + adSpinsLeft
+    val canScratch = dailyBonusState?.canScratchNow(nowMs) ?: true
 
     val readyCount = (if (hasWatchAds && adsLeft > 0L) 1 else 0) +
         (if (canCheckIn) 1 else 0) +
         (if (hasSpin && totalSpinsLeft > 0L) 1 else 0) +
+        (if (canScratch) 1 else 0) +
         (if (hasTasks) 1 else 0)
 
     val cardBg = if (darkTheme) ArenaSlateDark else ArenaLightSurface
@@ -275,6 +280,15 @@ fun EarnBonusSlotBannerCard(
                         modifier = Modifier.weight(1f)
                     )
                 }
+                EarnSlotMiniChip(
+                    icon = Icons.Filled.ConfirmationNumber,
+                    label = if (canScratch) "Scratch 1" else "Scratch ✓",
+                    accent = CoinGold,
+                    bgColor = chipBg,
+                    borderColor = CoinGold.copy(alpha = 0.5f),
+                    textColor = titleColor,
+                    modifier = Modifier.weight(1f)
+                )
                 if (hasTasks) {
                     val offerLabel = if (activeTasks.isNotEmpty()) "Apps ${activeTasks.size}" else "Offers"
                     EarnSlotMiniChip(
@@ -346,6 +360,7 @@ fun PlayerEarnHubScreen(
     onClaimWatchedAdReward: () -> Unit,
     onClaimDailyCheckIn: () -> Unit,
     onClaimSpinReward: (Long, Boolean) -> Unit,
+    onClaimScratchReward: (Long) -> Unit = {},
     onSubmitTaskClaim: (AppTask, String, () -> Unit) -> Unit,
     onBackToHome: () -> Unit,
     onOpenWallet: () -> Unit,
@@ -353,6 +368,7 @@ fun PlayerEarnHubScreen(
     modifier: Modifier = Modifier
 ) {
     var showSpinWheelDialog by rememberSaveable { mutableStateOf(false) }
+    var showScratchDialog by rememberSaveable { mutableStateOf(false) }
 
     BackHandler { onBackToHome() }
 
@@ -387,12 +403,10 @@ fun PlayerEarnHubScreen(
         (adRewardState?.totalAdEarnings ?: 0L) +
             (dailyBonusState?.totalStreakEarnings ?: 0L) +
             (dailyBonusState?.totalSpinEarnings ?: 0L) +
+            (dailyBonusState?.totalScratchEarnings ?: 0L) +
             myTaskClaims.filter { it.status == "Approved" }.sumOf { it.rewardBonus }
     }
-    val hasAnyFeature = settings.hasWatchAndEarnEnabled ||
-        settings.hasDailyStreakEnabled ||
-        settings.hasSpinEnabled ||
-        hasTasksSection
+    val hasAnyFeature = true
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -656,6 +670,15 @@ fun PlayerEarnHubScreen(
                 }
             }
 
+            item {
+                MysteryScratchPromoCard(
+                    dailyBonusState = dailyBonusState,
+                    isBusy = isBusy,
+                    darkTheme = true,
+                    onOpenScratch = { showScratchDialog = true }
+                )
+            }
+
             if (hasTasksSection) {
                 item {
                     InstallEarnTasksCard(
@@ -694,6 +717,16 @@ fun PlayerEarnHubScreen(
             onClaimSpinReward = onClaimSpinReward,
             onFeedback = onCopyFeedback,
             onDismiss = { showSpinWheelDialog = false }
+        )
+    }
+
+    if (showScratchDialog) {
+        MysteryScratchDialog(
+            dailyBonusState = dailyBonusState,
+            isBusy = isBusy,
+            onClaimScratch = onClaimScratchReward,
+            onFeedback = onCopyFeedback,
+            onDismiss = { showScratchDialog = false }
         )
     }
 }

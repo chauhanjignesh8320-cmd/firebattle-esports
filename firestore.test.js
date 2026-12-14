@@ -2990,4 +2990,231 @@ test("Install & Earn Tasks: admin manages offers, players submit proof claims & 
   await assertSucceeds(approveBatch.commit());
 });
 
+test("Daily Mystery Scratch Card: create, legacy-doc update, cooldown & tamper protection", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
 
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      email: "alice@example.com",
+      ign: "AliceFF",
+      gameUid: "111222",
+      phone: "9876543210",
+      wallet: 10,
+      winningBalance: 0,
+      createdAt: pastDate(100000),
+      updatedAt: pastDate(100000),
+    });
+    // Legacy Bob bonus state created before scratch fields existed
+    await db.collection("users").doc(BOB_UID).set({
+      userId: BOB_UID,
+      email: "bob@example.com",
+      ign: "BobFF",
+      gameUid: "333444",
+      phone: "9876543211",
+      wallet: 20,
+      winningBalance: 0,
+      createdAt: pastDate(100000),
+      updatedAt: pastDate(100000),
+    });
+    await db.collection("dailyBonusStates").doc(BOB_UID).set({
+      userId: BOB_UID,
+      streakCount: 1,
+      lastCheckInAt: pastDate(90000),
+      totalCheckIns: 1,
+      totalStreakEarnings: 1,
+      freeSpinsToday: 0,
+      adSpinsToday: 0,
+      totalSpins: 0,
+      totalSpinEarnings: 0,
+      lastClaimType: "CHECKIN",
+      lastClaimAmount: 1,
+      lastClaimAt: pastDate(90000),
+      totalClaimCount: 1,
+    });
+  });
+
+  // Tampered scratch amount > 10 MUST fail
+  const badBatch = aliceDb.batch();
+  const t0 = pastDate(5000);
+  badBatch.set(aliceDb.collection("dailyBonusStates").doc(ALICE_UID), {
+    userId: ALICE_UID,
+    streakCount: 0,
+    totalCheckIns: 0,
+    totalStreakEarnings: 0,
+    freeSpinsToday: 0,
+    adSpinsToday: 0,
+    totalSpins: 0,
+    totalSpinEarnings: 0,
+    scratchDayStartAt: t0,
+    scratchesToday: 1,
+    totalScratches: 1,
+    totalScratchEarnings: 25,
+    lastClaimType: "SCRATCH_FREE",
+    lastClaimAmount: 25,
+    lastClaimAt: t0,
+    totalClaimCount: 1,
+  });
+  badBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
+    wallet: 35,
+    updatedAt: t0,
+  });
+  await assertFails(badBatch.commit());
+
+  // Valid first scratch card create by Alice (+₹4)
+  const createBatch = aliceDb.batch();
+  const t1 = pastDate(4000);
+  createBatch.set(aliceDb.collection("dailyBonusStates").doc(ALICE_UID), {
+    userId: ALICE_UID,
+    streakCount: 0,
+    totalCheckIns: 0,
+    totalStreakEarnings: 0,
+    freeSpinsToday: 0,
+    adSpinsToday: 0,
+    totalSpins: 0,
+    totalSpinEarnings: 0,
+    scratchDayStartAt: t1,
+    scratchesToday: 1,
+    totalScratches: 1,
+    totalScratchEarnings: 4,
+    lastClaimType: "SCRATCH_FREE",
+    lastClaimAmount: 4,
+    lastClaimAt: t1,
+    totalClaimCount: 1,
+  });
+  createBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
+    wallet: 14,
+    updatedAt: t1,
+  });
+  await assertSucceeds(createBatch.commit());
+
+  // Second scratch inside 24h cooldown MUST fail
+  const repeatBatch = aliceDb.batch();
+  const t2 = pastDate(1000);
+  repeatBatch.update(aliceDb.collection("dailyBonusStates").doc(ALICE_UID), {
+    scratchDayStartAt: t2,
+    scratchesToday: 1,
+    totalScratches: 2,
+    totalScratchEarnings: 7,
+    lastClaimType: "SCRATCH_FREE",
+    lastClaimAmount: 3,
+    lastClaimAt: t2,
+    totalClaimCount: 2,
+  });
+  repeatBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
+    wallet: 17,
+    updatedAt: t2,
+  });
+  await assertFails(repeatBatch.commit());
+
+  // Legacy dailyBonusStates doc without scratch fields CAN scratch cleanly (+₹5)
+  const bobBatch = bobDb.batch();
+  const t3 = pastDate(2000);
+  bobBatch.update(bobDb.collection("dailyBonusStates").doc(BOB_UID), {
+    scratchDayStartAt: t3,
+    scratchesToday: 1,
+    totalScratches: 1,
+    totalScratchEarnings: 5,
+    lastClaimType: "SCRATCH_FREE",
+    lastClaimAmount: 5,
+    lastClaimAt: t3,
+    totalClaimCount: 2,
+  });
+  bobBatch.update(bobDb.collection("users").doc(BOB_UID), {
+    wallet: 25,
+    updatedAt: t3,
+  });
+  await assertSucceeds(bobBatch.commit());
+});
+
+test("Squad Referral Milestones: enforces referralCount, fixed tier bonus & prevents duplicates", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      email: "alice@example.com",
+      ign: "AliceFF",
+      gameUid: "111222",
+      phone: "9876543210",
+      wallet: 20,
+      winningBalance: 0,
+      referralCount: 2,
+      referralEarnings: 20,
+      createdAt: pastDate(100000),
+      updatedAt: pastDate(100000),
+    });
+  });
+
+  // Cannot claim tier 3 when referralCount == 2
+  const tooHighBatch = aliceDb.batch();
+  const t0 = pastDate(4000);
+  tooHighBatch.set(aliceDb.collection("referralMilestones").doc(`${ALICE_UID}_3`), {
+    userId: ALICE_UID,
+    tier: 3,
+    bonusAmount: 20,
+    referralCountAtClaim: 2,
+    createdAt: t0,
+  });
+  tooHighBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
+    wallet: 40,
+    updatedAt: t0,
+  });
+  await assertFails(tooHighBatch.commit());
+
+  // Cannot spoof bonusAmount for tier 1 (must be 5)
+  const badBonusBatch = aliceDb.batch();
+  badBonusBatch.set(aliceDb.collection("referralMilestones").doc(`${ALICE_UID}_1`), {
+    userId: ALICE_UID,
+    tier: 1,
+    bonusAmount: 50,
+    referralCountAtClaim: 2,
+    createdAt: t0,
+  });
+  badBonusBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
+    wallet: 70,
+    updatedAt: t0,
+  });
+  await assertFails(badBonusBatch.commit());
+
+  // Valid claim for tier 1 (+₹5)
+  const validBatch = aliceDb.batch();
+  const t1 = pastDate(3000);
+  validBatch.set(aliceDb.collection("referralMilestones").doc(`${ALICE_UID}_1`), {
+    userId: ALICE_UID,
+    tier: 1,
+    bonusAmount: 5,
+    referralCountAtClaim: 2,
+    createdAt: t1,
+  });
+  validBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
+    wallet: 25,
+    updatedAt: t1,
+  });
+  await assertSucceeds(validBatch.commit());
+
+  // Duplicate claim for tier 1 MUST fail
+  const dupBatch = aliceDb.batch();
+  const t2 = pastDate(2000);
+  dupBatch.set(aliceDb.collection("referralMilestones").doc(`${ALICE_UID}_1`), {
+    userId: ALICE_UID,
+    tier: 1,
+    bonusAmount: 5,
+    referralCountAtClaim: 2,
+    createdAt: t2,
+  });
+  dupBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
+    wallet: 30,
+    updatedAt: t2,
+  });
+  await assertFails(dupBatch.commit());
+
+  // Cross-user isolation: Bob cannot read or list Alice's milestone claims
+  await assertFails(bobDb.collection("referralMilestones").doc(`${ALICE_UID}_1`).get());
+  await assertFails(bobDb.collection("referralMilestones").get());
+  await assertSucceeds(aliceDb.collection("referralMilestones").where("userId", "==", ALICE_UID).get());
+});
