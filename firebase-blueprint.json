@@ -142,6 +142,18 @@
           "type": "string",
           "description": "Optional partner Offerwall web URL (supports {USER_ID} macro)."
         },
+        "vipPassEnabled": {
+          "type": "boolean",
+          "description": "Whether PRO VIP Battle Pass membership is enabled for players."
+        },
+        "vipPassPrice": {
+          "type": "integer",
+          "description": "PRO VIP Pass price in INR (19-999)."
+        },
+        "vipPassDays": {
+          "type": "integer",
+          "description": "PRO VIP Pass validity duration in days (7-90)."
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time",
@@ -287,6 +299,27 @@
         "lastLudoRoomId": {
           "type": "string",
           "description": "Latest settled or cancelled Ludo room ID linked to a wallet adjustment."
+        },
+        "vipExpiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp until which PRO VIP membership perks are active."
+        },
+        "vipPassCount": {
+          "type": "integer",
+          "description": "Total PRO VIP passes purchased by this player."
+        },
+        "vipTotalSpent": {
+          "type": "integer",
+          "description": "Total INR spent by this player on PRO VIP passes."
+        },
+        "lastVipPassId": {
+          "type": "string",
+          "description": "Latest purchased /vipPasses document ID."
+        },
+        "lastPassClaimId": {
+          "type": "string",
+          "description": "Latest claimed /passClaims Booyah Pass reward document ID."
         },
         "createdAt": {
           "type": "string",
@@ -747,6 +780,34 @@
         "taskId", "userId", "ign", "phone", "taskTitle", "rewardBonus",
         "proofText", "status", "createdAt", "updatedAt"
       ]
+    },
+    "VipPass": {
+      "title": "VipPass",
+      "description": "Immutable PRO VIP Battle Pass membership receipt purchased from player wallet.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Player Firebase Auth UID." },
+        "ign": { "type": "string", "description": "Player IGN at purchase time." },
+        "pricePaid": { "type": "integer", "description": "Wallet amount paid in INR for the PRO VIP Pass." },
+        "durationDays": { "type": "integer", "description": "Validity duration in days granted by the pass." },
+        "purchasedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of purchase." },
+        "expiresAt": { "type": "string", "format": "date-time", "description": "Timestamp when VIP membership expires." }
+      },
+      "required": ["userId", "ign", "pricePaid", "durationDays", "purchasedAt", "expiresAt"]
+    },
+    "PassClaim": {
+      "title": "PassClaim",
+      "description": "Immutable Booyah Pass tier reward claim keyed by {userId}_{track}_{tier}.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Player Firebase Auth UID." },
+        "track": { "type": "string", "enum": ["FREE", "PRO"], "description": "Booyah Pass track." },
+        "tier": { "type": "integer", "enum": [1, 2, 3, 4, 5], "description": "Booyah Pass level tier." },
+        "bonusAmount": { "type": "integer", "description": "Bonus INR credited to player wallet." },
+        "xpAtClaim": { "type": "integer", "description": "Verified Booyah Pass XP at claim time." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of tier claim." }
+      },
+      "required": ["userId", "track", "tier", "bonusAmount", "xpAtClaim", "createdAt"]
     }
   },
   "firestore": {
@@ -813,6 +874,14 @@
     "/referralMilestones/{claimId}": {
       "schema": { "$ref": "#/entities/ReferralMilestone" },
       "description": "Claimed squad referral milestone rewards keyed by {userId}_{tier}."
+    },
+    "/vipPasses/{passId}": {
+      "schema": { "$ref": "#/entities/VipPass" },
+      "description": "PRO VIP Battle Pass membership receipts purchased by players."
+    },
+    "/passClaims/{claimId}": {
+      "schema": { "$ref": "#/entities/PassClaim" },
+      "description": "Claimed Booyah Pass Free and PRO tier rewards keyed by {userId}_{track}_{tier}."
     }
   }
 }

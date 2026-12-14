@@ -80,4 +80,8 @@
     <string name="squad_milestones_title">Squad Invite Milestones</string>
     <string name="scratch_card_title">Daily Mystery Scratch</string>
     <string name="gamer_rank_share">Share Gamer Card</string>
+    <string name="vip_pass_title">PRO VIP Battle Pass</string>
+    <string name="vip_pass_active_badge">PRO VIP ACTIVE</string>
+    <string name="booyah_pass_title">Firebattle Booyah Pass</string>
+    <string name="booyah_pass_subtitle">Level up with Check-ins, Spin, Scratch, Ads &amp; Squad Invites</string>
 </resources>

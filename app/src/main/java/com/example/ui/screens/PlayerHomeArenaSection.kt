@@ -77,6 +77,7 @@ import com.example.R
 import com.example.data.model.AdRewardState
 import com.example.data.model.AppSettings
 import com.example.data.model.AppTask
+import com.example.data.model.BooyahPassClaim
 import com.example.data.model.DailyBonusState
 import com.example.data.model.MatchRegistration
 import com.example.data.model.ReferralMilestoneClaim
@@ -86,6 +87,7 @@ import com.example.data.model.TournamentMatch
 import com.example.data.model.UserProfile
 import com.example.data.model.buildReferralInviteLink
 import com.example.data.model.computeArenaCareerRank
+import com.example.ui.components.BooyahVipPassHomeBanner
 import com.example.ui.theme.ArenaInkDark
 import com.example.ui.theme.ArenaObsidian
 import com.example.ui.theme.ArenaSlateBorder
@@ -139,10 +141,12 @@ fun PlayerHomeArenaSection(
     dailyBonusState: DailyBonusState? = null,
     activeTasks: List<AppTask> = emptyList(),
     milestoneClaims: List<ReferralMilestoneClaim> = emptyList(),
+    myPassClaims: List<BooyahPassClaim> = emptyList(),
     isBusy: Boolean = false,
     onOpenArenaFilter: (ArenaFilterSelection) -> Unit,
     onInspectMatch: (TournamentMatch) -> Unit = {},
     onClaimMilestone: (Long) -> Unit = {},
+    onPurchaseVipPass: () -> Unit = {},
     onOpenEarnHub: () -> Unit = {},
     onOpenWallet: () -> Unit,
     onOpenRefer: () -> Unit,
@@ -382,8 +386,26 @@ fun PlayerHomeArenaSection(
                 dailyBonusState = dailyBonusState,
                 activeTasks = activeTasks,
                 darkTheme = true,
-                onOpenEarnHub = onOpenEarnHub
+                onOpenEarnHub = onOpenEarnHub,
+                isVip = profile.isVipActive()
             )
+        }
+
+        // 2c-2. PRO VIP Battle Pass & Firebattle Booyah Pass Banner
+        if (settings.hasVipPassEnabled || profile.isVipActive() || myPassClaims.isNotEmpty()) {
+            item {
+                BooyahVipPassHomeBanner(
+                    profile = profile,
+                    settings = settings,
+                    dailyBonusState = dailyBonusState,
+                    adRewardState = adRewardState,
+                    myPassClaims = myPassClaims,
+                    isBusy = isBusy,
+                    onPurchaseVipPass = onPurchaseVipPass,
+                    onOpenEarnHub = onOpenEarnHub,
+                    onOpenWallet = onOpenWallet
+                )
+            }
         }
 
         // 2d. Viral Squad Invite Pass Banner
@@ -1172,15 +1194,35 @@ private fun GamerCareerRankHomeCard(
                                 .size(20.dp)
                         )
                     }
+                    val isVip = profile.isVipActive()
                     Column {
-                        Text(
-                            text = "${profile.ign.ifBlank { "Player" }} • ${rank.title}",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = TextPrimary,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "${profile.ign.ifBlank { "Player" }} • ${rank.title}",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (isVip) {
+                                Surface(
+                                    color = CoinGold,
+                                    shape = RoundedCornerShape(4.dp)
+                                ) {
+                                    Text(
+                                        text = "PRO VIP",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ArenaObsidian,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
+                        }
                         Text(
                             text = if (rank.nextTierTitle == "Max Rank") {
                                 "${rank.points} Arena XP • Max Tier Reached"
@@ -1195,8 +1237,9 @@ private fun GamerCareerRankHomeCard(
 
                 OutlinedButton(
                     onClick = {
+                        val vipTag = if (profile.isVipActive()) " [PRO VIP]" else ""
                         val cardText = buildString {
-                            append("🏆 My Firebattle Esports Gamer Card\n")
+                            append("🏆 My Firebattle Esports Gamer Card$vipTag\n")
                             append("🎮 IGN: ${profile.ign.ifBlank { "Player" }} | Rank: ${rank.title} (${rank.points} XP)\n")
                             append("🔫 Kills: $totalKills | Matches: ${myRegistrations.size} | Won: ₹$totalWon\n\n")
                             append("Download Firebattle & challenge me!\n")

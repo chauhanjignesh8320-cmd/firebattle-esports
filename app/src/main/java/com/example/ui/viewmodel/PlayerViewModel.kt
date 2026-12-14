@@ -11,6 +11,7 @@ import com.example.data.firebase.PhonePeVerifyResult
 import com.example.data.model.AdRewardState
 import com.example.data.model.AppSettings
 import com.example.data.model.AppTask
+import com.example.data.model.BooyahPassClaim
 import com.example.data.model.DailyBonusState
 import com.example.data.model.DepositRequest
 import com.example.data.model.MatchRegistration
@@ -20,6 +21,7 @@ import com.example.data.model.TaskClaim
 import com.example.data.model.TournamentMatch
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
+import com.example.data.model.VipPassPurchase
 import com.example.data.model.WithdrawalRequest
 import com.example.ui.components.matchRoomTopic
 import com.google.firebase.Firebase
@@ -120,6 +122,14 @@ class PlayerViewModel(
 
     val myTaskClaimsState: StateFlow<UiState<List<TaskClaim>>> = repository.observeMyTaskClaims(currentUserId)
         .toUiState("task claims")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
+
+    val myVipPassesState: StateFlow<UiState<List<VipPassPurchase>>> = repository.observeMyVipPasses(currentUserId)
+        .toUiState("vip passes")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
+
+    val myPassClaimsState: StateFlow<UiState<List<BooyahPassClaim>>> = repository.observeMyPassClaims(currentUserId)
+        .toUiState("booyah pass claims")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
 
     private var referralCodeEnsured = false
@@ -285,6 +295,48 @@ class PlayerViewModel(
                     },
                     onFailure = { err ->
                         _events.tryEmit(err.localizedMessage ?: "Could not claim milestone reward right now.")
+                    }
+                )
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun purchaseVipPass(profile: UserProfile, onSuccess: () -> Unit = {}) {
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val result = repository.purchaseVipPassAtomic(profile)
+                result.fold(
+                    onSuccess = {
+                        _events.tryEmit("👑 PRO VIP Battle Pass Activated! Enjoy 50% OFF withdrawal fees, 2x daily scratch & PRO Booyah Pass rewards!")
+                        onSuccess()
+                    },
+                    onFailure = { err ->
+                        _events.tryEmit(err.localizedMessage ?: "Could not activate PRO VIP Pass right now.")
+                    }
+                )
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun claimBooyahPassTier(tier: Long, track: String, onCredited: (Long) -> Unit = {}) {
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val result = repository.claimBooyahPassTierAtomic(tier, track)
+                result.fold(
+                    onSuccess = { credited ->
+                        _events.tryEmit("🔥 Booyah Pass Lv $tier ($track) Claimed! +₹$credited Bonus added to wallet!")
+                        onCredited(credited)
+                    },
+                    onFailure = { err ->
+                        _events.tryEmit(err.localizedMessage ?: "Could not claim Booyah Pass reward right now.")
                     }
                 )
             } finally {

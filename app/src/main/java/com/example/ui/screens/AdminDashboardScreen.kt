@@ -116,6 +116,7 @@ import com.example.data.model.TaskClaim
 import com.example.data.model.TournamentMatch
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
+import com.example.data.model.VipPassPurchase
 import com.example.data.model.WithdrawalRequest
 import com.example.data.model.parseAutoSlotScheduledMillis
 import com.example.notifications.AdminNotificationHelper
@@ -157,6 +158,7 @@ fun AdminDashboardScreen(
     taskClaimsState: UiState<List<TaskClaim>> = UiState.Success(emptyList()),
     adRewardStatesState: UiState<List<AdRewardState>> = UiState.Success(emptyList()),
     dailyBonusStatesState: UiState<List<DailyBonusState>> = UiState.Success(emptyList()),
+    allVipPassesState: UiState<List<VipPassPurchase>> = UiState.Success(emptyList()),
     isBusy: Boolean,
     openDepositsTrigger: Int = 0,
     autoSchedule: AutoMatchSchedule = AutoMatchSchedule(),
@@ -280,6 +282,7 @@ fun AdminDashboardScreen(
                         taskClaimsState = taskClaimsState,
                         adRewardStatesState = adRewardStatesState,
                         dailyBonusStatesState = dailyBonusStatesState,
+                        allVipPassesState = allVipPassesState,
                         isBusy = isBusy,
                         autoSchedule = autoSchedule,
                         onRefreshApkDownloads = onRefreshApkDownloads,
@@ -365,6 +368,7 @@ fun AdminDashboardScreen(
                     taskClaimsState = taskClaimsState,
                     adRewardStatesState = adRewardStatesState,
                     dailyBonusStatesState = dailyBonusStatesState,
+                    allVipPassesState = allVipPassesState,
                     isBusy = isBusy,
                     autoSchedule = autoSchedule,
                     onRefreshApkDownloads = onRefreshApkDownloads,
@@ -567,6 +571,7 @@ private fun AdminTabBody(
     taskClaimsState: UiState<List<TaskClaim>>,
     adRewardStatesState: UiState<List<AdRewardState>>,
     dailyBonusStatesState: UiState<List<DailyBonusState>>,
+    allVipPassesState: UiState<List<VipPassPurchase>>,
     isBusy: Boolean,
     autoSchedule: AutoMatchSchedule,
     onRefreshApkDownloads: () -> Unit,
@@ -640,6 +645,7 @@ private fun AdminTabBody(
                     AdminEarningsOverviewCard(
                         matchesState = matchesState,
                         withdrawalsState = withdrawalsState,
+                        allVipPassesState = allVipPassesState,
                         profitSummary = profitSummary,
                         onWithdrawProfitClick = onOpenProfitWithdraw
                     )
@@ -1342,6 +1348,7 @@ private fun AdminPlayerCard(
 private fun AdminEarningsOverviewCard(
     matchesState: UiState<List<TournamentMatch>>,
     withdrawalsState: UiState<List<WithdrawalRequest>>,
+    allVipPassesState: UiState<List<VipPassPurchase>>,
     profitSummary: OwnerProfitSummary,
     onWithdrawProfitClick: () -> Unit
 ) {
@@ -1350,6 +1357,8 @@ private fun AdminEarningsOverviewCard(
         ?.sumOf { it.feeAmount } ?: 0L
     val entryRevenue = (matchesState as? UiState.Success)?.data
         ?.sumOf { it.entry * it.joinedCount } ?: 0L
+    val vipPasses = (allVipPassesState as? UiState.Success)?.data.orEmpty()
+    val vipRevenue = remember(vipPasses) { vipPasses.sumOf { it.pricePaid } }
 
     Surface(
         color = ArenaSlateDark,
@@ -1401,6 +1410,13 @@ private fun AdminEarningsOverviewCard(
             ) {
                 StatTile("Entry Collected", "₹$entryRevenue", TextPrimary, Modifier.weight(1f))
                 StatTile("Withdrawal Fees", "₹$feeRevenue", EmeraldWin, Modifier.weight(1f))
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                StatTile("VIP Passes Sold", "${vipPasses.size}", CoinGold, Modifier.weight(1f))
+                StatTile("VIP Revenue", "₹$vipRevenue", CoinGold, Modifier.weight(1f))
             }
             Button(
                 onClick = onWithdrawProfitClick,
@@ -1953,6 +1969,15 @@ private fun AdminSettingsCard(
     }
     var offerwallUrl by rememberSaveable(initialSettings.offerwallUrl) {
         mutableStateOf(initialSettings.offerwallUrl)
+    }
+    var vipPassEnabled by rememberSaveable(initialSettings.vipPassEnabled) {
+        mutableStateOf(initialSettings.vipPassEnabled)
+    }
+    var vipPassPrice by rememberSaveable(initialSettings.vipPassPrice) {
+        mutableStateOf(initialSettings.vipPassPrice.toString())
+    }
+    var vipPassDays by rememberSaveable(initialSettings.vipPassDays) {
+        mutableStateOf(initialSettings.vipPassDays.toString())
     }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
@@ -2714,6 +2739,89 @@ private fun AdminSettingsCard(
                 }
             }
 
+            Text(
+                text = "👑 PRO VIP Battle Pass (100% Direct Admin Profit)",
+                style = MaterialTheme.typography.titleMedium,
+                color = CoinGold,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+            Surface(
+                color = ArenaSlateSurface,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, if (vipPassEnabled) CoinGold.copy(alpha = 0.7f) else ArenaSlateBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_vip_pass_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Enable PRO VIP Battle Pass",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Players pay from wallet for 50% fee off, 2X scratch & PRO Booyah track.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = vipPassEnabled,
+                            onCheckedChange = { vipPassEnabled = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = ArenaObsidian,
+                                checkedTrackColor = CoinGold
+                            ),
+                            modifier = Modifier.testTag("settings_vip_pass_switch")
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = vipPassPrice,
+                            onValueChange = { vipPassPrice = it.filter { ch -> ch.isDigit() }.take(3) },
+                            label = { Text("Pass Price (₹19-999)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_vip_price_input")
+                        )
+                        OutlinedTextField(
+                            value = vipPassDays,
+                            onValueChange = { vipPassDays = it.filter { ch -> ch.isDigit() }.take(2) },
+                            label = { Text("Validity (7-90d)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_vip_days_input")
+                        )
+                    }
+                    val previewPrice = (vipPassPrice.toLongOrNull() ?: 49L).coerceIn(19L, 999L)
+                    val previewDays = (vipPassDays.toLongOrNull() ?: 30L).coerceIn(7L, 90L)
+                    Text(
+                        text = "Profit Forecast ($previewDays-day cycle): 10 VIPs = ₹${previewPrice * 10L} • 50 VIPs = ₹${previewPrice * 50L} • 100 VIPs = ₹${previewPrice * 100L}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = CoinGold,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
             Button(
                 onClick = {
                     onSave(
@@ -2747,7 +2855,10 @@ private fun AdminSettingsCard(
                             dailyAdSpinsText = dailyAdSpins,
                             spinMaxRewardText = spinMaxReward,
                             tasksEnabled = tasksEnabled,
-                            offerwallUrl = offerwallUrl
+                            offerwallUrl = offerwallUrl,
+                            vipPassEnabled = vipPassEnabled,
+                            vipPassPriceText = vipPassPrice,
+                            vipPassDaysText = vipPassDays
                         )
                     )
                 },

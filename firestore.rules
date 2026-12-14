@@ -63,7 +63,10 @@ service cloud.firestore {
              (!('dailyAdSpins' in data) || (data.dailyAdSpins is int && data.dailyAdSpins >= 0 && data.dailyAdSpins <= 10)) &&
              (!('spinMaxReward' in data) || (data.spinMaxReward is int && data.spinMaxReward >= 1 && data.spinMaxReward <= 50)) &&
              (!('tasksEnabled' in data) || data.tasksEnabled is bool) &&
-             (!('offerwallUrl' in data) || (data.offerwallUrl is string && data.offerwallUrl.size() <= 350 && (data.offerwallUrl == '' || data.offerwallUrl.matches('^https?://.*'))));
+             (!('offerwallUrl' in data) || (data.offerwallUrl is string && data.offerwallUrl.size() <= 350 && (data.offerwallUrl == '' || data.offerwallUrl.matches('^https?://.*')))) &&
+             (!('vipPassEnabled' in data) || data.vipPassEnabled is bool) &&
+             (!('vipPassPrice' in data) || (data.vipPassPrice is int && data.vipPassPrice >= 19 && data.vipPassPrice <= 999)) &&
+             (!('vipPassDays' in data) || (data.vipPassDays is int && data.vipPassDays >= 7 && data.vipPassDays <= 90));
     }
 
     function isValidUserProfile(data) {
@@ -79,7 +82,12 @@ service cloud.firestore {
              (!('referredByCode' in data) || data.referredByCode == '' || isValidReferralCode(data.referredByCode)) &&
              (!('referralCount' in data) || (data.referralCount is int && data.referralCount >= 0 && data.referralCount <= 100000)) &&
              (!('referralEarnings' in data) || (data.referralEarnings is int && data.referralEarnings >= 0 && data.referralEarnings <= 10000000)) &&
-             (!('lastLudoRoomId' in data) || isValidId(data.lastLudoRoomId));
+             (!('lastLudoRoomId' in data) || isValidId(data.lastLudoRoomId)) &&
+             (!('vipExpiresAt' in data) || data.vipExpiresAt is timestamp) &&
+             (!('vipPassCount' in data) || (data.vipPassCount is int && data.vipPassCount >= 0 && data.vipPassCount <= 100000)) &&
+             (!('vipTotalSpent' in data) || (data.vipTotalSpent is int && data.vipTotalSpent >= 0 && data.vipTotalSpent <= 10000000)) &&
+             (!('lastVipPassId' in data) || isValidId(data.lastVipPassId)) &&
+             (!('lastPassClaimId' in data) || isValidId(data.lastPassClaimId));
     }
 
     function isValidMatch(data) {
@@ -404,14 +412,34 @@ service cloud.firestore {
                    (d.lastClaimType == 'SPIN_AD' && adsOn && d.adSpinsToday == prev.adSpinsToday + 1 && d.adSpinsToday <= adSpinLim && d.freeSpinsToday == prev.freeSpinsToday))));
     }
 
-    function isValidScratchUpdate(d, prev, changed) {
+    function isUserVipActive(userId) {
+      let userPath = /databases/$(database)/documents/users/$(userId);
+      return exists(userPath) &&
+             'vipExpiresAt' in get(userPath).data &&
+             get(userPath).data.vipExpiresAt is timestamp &&
+             get(userPath).data.vipExpiresAt > request.time;
+    }
+
+    function effectiveWithdrawalFeePercent(userId, baseFeePct) {
+      return isUserVipActive(userId) ? int(baseFeePct / 2) : baseFeePct;
+    }
+
+    function isValidScratchUpdate(userId, d, prev, changed) {
+      let vipActive = isUserVipActive(userId);
       let hasScratched = 'scratchDayStartAt' in prev;
       let nextScratchWindow = !hasScratched || request.time >= prev.scratchDayStartAt + duration.value(24, 'h');
-      return nextScratchWindow &&
-             'scratchDayStartAt' in d &&
+      let secondVipScratch = vipActive &&
+                             !nextScratchWindow &&
+                             hasScratched &&
+                             prev.get('scratchesToday', 0) == 1 &&
+                             d.scratchDayStartAt == prev.scratchDayStartAt &&
+                             d.get('scratchesToday', 0) == 2;
+      return 'scratchDayStartAt' in d &&
              d.scratchDayStartAt <= request.time &&
-             (!hasScratched || d.scratchDayStartAt >= prev.scratchDayStartAt + duration.value(24, 'h')) &&
-             d.get('scratchesToday', 0) == 1 &&
+             ((nextScratchWindow &&
+               (!hasScratched || d.scratchDayStartAt >= prev.scratchDayStartAt + duration.value(24, 'h')) &&
+               d.get('scratchesToday', 0) == 1) ||
+              secondVipScratch) &&
              d.get('totalScratches', 0) == prev.get('totalScratches', 0) + 1 &&
              d.lastClaimAmount >= 1 && d.lastClaimAmount <= 10 &&
              d.get('totalScratchEarnings', 0) == prev.get('totalScratchEarnings', 0) + d.lastClaimAmount &&
@@ -443,7 +471,7 @@ service cloud.firestore {
              changed.hasOnly(['streakCount', 'lastCheckInAt', 'totalCheckIns', 'totalStreakEarnings', 'spinDayStartAt', 'freeSpinsToday', 'adSpinsToday', 'totalSpins', 'totalSpinEarnings', 'scratchDayStartAt', 'scratchesToday', 'totalScratches', 'totalScratchEarnings', 'lastClaimType', 'lastClaimAmount', 'lastClaimAt', 'totalClaimCount']) &&
              ((d.lastClaimType == 'CHECKIN' && isValidCheckInUpdate(d, prev, changed, settings)) ||
               ((d.lastClaimType == 'SPIN_FREE' || d.lastClaimType == 'SPIN_AD') && isValidSpinUpdate(d, prev, changed, settings)) ||
-              (d.lastClaimType == 'SCRATCH_FREE' && isValidScratchUpdate(d, prev, changed))) &&
+              (d.lastClaimType == 'SCRATCH_FREE' && isValidScratchUpdate(userId, d, prev, changed))) &&
              getAfter(userRef).data.wallet == get(userRef).data.wallet + d.lastClaimAmount;
     }
 
@@ -459,6 +487,108 @@ service cloud.firestore {
              isMilestoneClaimedJustNow(userId, '3') ||
              isMilestoneClaimedJustNow(userId, '5') ||
              isMilestoneClaimedJustNow(userId, '10');
+    }
+
+    function isValidVipPass(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.ign is string && data.ign.size() >= 2 && data.ign.size() <= 30 &&
+             data.pricePaid is int && data.pricePaid >= 19 && data.pricePaid <= 999 &&
+             data.durationDays is int && data.durationDays >= 7 && data.durationDays <= 90 &&
+             data.purchasedAt is timestamp &&
+             data.expiresAt is timestamp;
+    }
+
+    function isValidVipPassPurchaseUserUpdate(userId) {
+      return 'lastVipPassId' in incoming() &&
+             isValidId(incoming().lastVipPassId) &&
+             incoming().diff(existing()).affectedKeys().hasOnly(['wallet', 'winningBalance', 'vipExpiresAt', 'vipPassCount', 'vipTotalSpent', 'lastVipPassId', 'updatedAt']) &&
+             !exists(/databases/$(database)/documents/vipPasses/$(incoming().lastVipPassId)) &&
+             existsAfter(/databases/$(database)/documents/vipPasses/$(incoming().lastVipPassId)) &&
+             isValidVipPassPurchaseUserPayload(userId, getAfter(/databases/$(database)/documents/vipPasses/$(incoming().lastVipPassId)).data);
+    }
+
+    function isValidVipPassPurchaseUserPayload(userId, passAfter) {
+      let clampedWinning = existing().get('winningBalance', 0) <= incoming().wallet
+                           ? existing().get('winningBalance', 0)
+                           : incoming().wallet;
+      return passAfter.userId == userId &&
+             incoming().wallet == existing().wallet - passAfter.pricePaid &&
+             incoming().wallet >= 0 &&
+             incoming().get('winningBalance', 0) == clampedWinning &&
+             incoming().vipExpiresAt == passAfter.expiresAt &&
+             incoming().vipPassCount == existing().get('vipPassCount', 0) + 1 &&
+             incoming().vipTotalSpent == existing().get('vipTotalSpent', 0) + passAfter.pricePaid;
+    }
+
+    function booyahRequiredXp(tier) {
+      return tier == 1 ? 30 : (tier == 2 ? 80 : (tier == 3 ? 150 : (tier == 4 ? 250 : 400)));
+    }
+
+    function booyahExpectedBonus(track, tier) {
+      return track == 'FREE'
+             ? (tier == 1 ? 1 : (tier == 2 ? 2 : (tier == 3 ? 3 : (tier == 4 ? 4 : 5))))
+             : (tier == 1 ? 4 : (tier == 2 ? 6 : (tier == 3 ? 8 : (tier == 4 ? 10 : 15))));
+    }
+
+    function playerBooyahXp(uid) {
+      let userRef = /databases/$(database)/documents/users/$(uid);
+      let bonusRef = /databases/$(database)/documents/dailyBonusStates/$(uid);
+      let adRef = /databases/$(database)/documents/adRewardStates/$(uid);
+      let refXp = exists(userRef) ? get(userRef).data.get('referralCount', 0) * 40 : 0;
+      let bonusXp = exists(bonusRef) ? get(bonusRef).data.get('totalClaimCount', 0) * 10 : 0;
+      let adXp = exists(adRef) ? get(adRef).data.get('totalAdsWatched', 0) * 15 : 0;
+      return refXp + bonusXp + adXp;
+    }
+
+    function isValidPassClaimUserUpdate(userId) {
+      return 'lastPassClaimId' in incoming() &&
+             isValidId(incoming().lastPassClaimId) &&
+             incoming().diff(existing()).affectedKeys().hasOnly(['wallet', 'lastPassClaimId', 'updatedAt']) &&
+             !exists(/databases/$(database)/documents/passClaims/$(incoming().lastPassClaimId)) &&
+             existsAfter(/databases/$(database)/documents/passClaims/$(incoming().lastPassClaimId)) &&
+             getAfter(/databases/$(database)/documents/passClaims/$(incoming().lastPassClaimId)).data.userId == userId &&
+             incoming().wallet == existing().wallet + getAfter(/databases/$(database)/documents/passClaims/$(incoming().lastPassClaimId)).data.bonusAmount;
+    }
+
+    function canCreateVipPassDoc(passId, uid, d) {
+      let settings = exists(/databases/$(database)/documents/settings/app) ? get(/databases/$(database)/documents/settings/app).data : {};
+      let vipOn = settings.get('vipPassEnabled', true) == true;
+      let expectedPrice = settings.get('vipPassPrice', 49);
+      let expectedDays = settings.get('vipPassDays', 30);
+      let userRef = /databases/$(database)/documents/users/$(uid);
+      return vipOn &&
+             expectedPrice >= 19 &&
+             expectedDays >= 7 &&
+             d.pricePaid == expectedPrice &&
+             d.durationDays == expectedDays &&
+             d.purchasedAt <= request.time &&
+             d.purchasedAt >= request.time - duration.value(10, 'm') &&
+             d.expiresAt >= d.purchasedAt + duration.value(expectedDays * 24 - 1, 'h') &&
+             d.expiresAt <= d.purchasedAt + duration.value(expectedDays * 24 + 1, 'h') &&
+             exists(userRef) &&
+             (!('vipExpiresAt' in get(userRef).data) || !(get(userRef).data.vipExpiresAt is timestamp) || get(userRef).data.vipExpiresAt <= request.time) &&
+             get(userRef).data.wallet >= d.pricePaid &&
+             getAfter(userRef).data.wallet == get(userRef).data.wallet - d.pricePaid &&
+             getAfter(userRef).data.vipExpiresAt == d.expiresAt &&
+             getAfter(userRef).data.lastVipPassId == passId;
+    }
+
+    function canCreatePassClaimDoc(claimId, uid, d) {
+      let userRef = /databases/$(database)/documents/users/$(uid);
+      return (d.track == 'FREE' || d.track == 'PRO') &&
+             d.tier is int && d.tier >= 1 && d.tier <= 5 &&
+             claimId == uid + '_' + d.track + '_' + string(d.tier) &&
+             d.bonusAmount is int &&
+             d.bonusAmount == booyahExpectedBonus(d.track, d.tier) &&
+             d.xpAtClaim is int &&
+             d.xpAtClaim == playerBooyahXp(uid) &&
+             d.xpAtClaim >= booyahRequiredXp(d.tier) &&
+             d.createdAt is timestamp &&
+             d.createdAt <= request.time &&
+             (d.track == 'FREE' || isUserVipActive(uid)) &&
+             exists(userRef) &&
+             getAfter(userRef).data.wallet == get(userRef).data.wallet + d.bonusAmount &&
+             getAfter(userRef).data.lastPassClaimId == claimId;
     }
 
     function canCreateAdRewardState(userId) {
@@ -541,7 +671,7 @@ service cloud.firestore {
       allow create: if isAdmin() &&
                        settingId == 'app' &&
                        incoming().keys().hasAll(['upiId', 'upiName', 'adminPhone', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['upiId', 'upiName', 'adminPhone', 'referralBonus', 'appDownloadUrl', 'withdrawalFeePercent', 'minWithdrawal', 'sponsorTitle', 'sponsorSubtitle', 'sponsorUrl', 'depositBonusPercent', 'depositOfferMinAmount', 'depositOfferLabel', 'adsEnabled', 'adsTestMode', 'unityGameId', 'unityBannerPlacementId', 'unityInterstitialPlacementId', 'unityRewardedPlacementId', 'adRewardAmount', 'dailyAdLimit', 'dailyStreakEnabled', 'dailyStreakBaseReward', 'dailyStreakDay7Reward', 'spinEnabled', 'dailyFreeSpins', 'dailyAdSpins', 'spinMaxReward', 'tasksEnabled', 'offerwallUrl', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['upiId', 'upiName', 'adminPhone', 'referralBonus', 'appDownloadUrl', 'withdrawalFeePercent', 'minWithdrawal', 'sponsorTitle', 'sponsorSubtitle', 'sponsorUrl', 'depositBonusPercent', 'depositOfferMinAmount', 'depositOfferLabel', 'adsEnabled', 'adsTestMode', 'unityGameId', 'unityBannerPlacementId', 'unityInterstitialPlacementId', 'unityRewardedPlacementId', 'adRewardAmount', 'dailyAdLimit', 'dailyStreakEnabled', 'dailyStreakBaseReward', 'dailyStreakDay7Reward', 'spinEnabled', 'dailyFreeSpins', 'dailyAdSpins', 'spinMaxReward', 'tasksEnabled', 'offerwallUrl', 'vipPassEnabled', 'vipPassPrice', 'vipPassDays', 'updatedAt']) &&
                        isValidSettings(incoming()) &&
                        incoming().updatedAt is timestamp &&
                        incoming().updatedAt <= request.time;
@@ -550,7 +680,7 @@ service cloud.firestore {
                        isValidSettings(incoming()) &&
                        incoming().updatedAt is timestamp &&
                        incoming().updatedAt <= request.time &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['upiId', 'upiName', 'adminPhone', 'referralBonus', 'appDownloadUrl', 'withdrawalFeePercent', 'minWithdrawal', 'sponsorTitle', 'sponsorSubtitle', 'sponsorUrl', 'depositBonusPercent', 'depositOfferMinAmount', 'depositOfferLabel', 'adsEnabled', 'adsTestMode', 'unityGameId', 'unityBannerPlacementId', 'unityInterstitialPlacementId', 'unityRewardedPlacementId', 'adRewardAmount', 'dailyAdLimit', 'dailyStreakEnabled', 'dailyStreakBaseReward', 'dailyStreakDay7Reward', 'spinEnabled', 'dailyFreeSpins', 'dailyAdSpins', 'spinMaxReward', 'tasksEnabled', 'offerwallUrl', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['upiId', 'upiName', 'adminPhone', 'referralBonus', 'appDownloadUrl', 'withdrawalFeePercent', 'minWithdrawal', 'sponsorTitle', 'sponsorSubtitle', 'sponsorUrl', 'depositBonusPercent', 'depositOfferMinAmount', 'depositOfferLabel', 'adsEnabled', 'adsTestMode', 'unityGameId', 'unityBannerPlacementId', 'unityInterstitialPlacementId', 'unityRewardedPlacementId', 'adRewardAmount', 'dailyAdLimit', 'dailyStreakEnabled', 'dailyStreakBaseReward', 'dailyStreakDay7Reward', 'spinEnabled', 'dailyFreeSpins', 'dailyAdSpins', 'spinMaxReward', 'tasksEnabled', 'offerwallUrl', 'vipPassEnabled', 'vipPassPrice', 'vipPassDays', 'updatedAt']);
       allow delete: if false;
     }
 
@@ -567,8 +697,11 @@ service cloud.firestore {
                        incoming().get('referredByCode', '') == '' &&
                        incoming().get('referralCount', 0) == 0 &&
                        incoming().get('referralEarnings', 0) == 0 &&
+                       !('vipExpiresAt' in incoming()) &&
+                       incoming().get('vipPassCount', 0) == 0 &&
+                       incoming().get('vipTotalSpent', 0) == 0 &&
                        incoming().keys().hasAll(['userId', 'email', 'ign', 'gameUid', 'phone', 'wallet', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'email', 'ign', 'gameUid', 'phone', 'wallet', 'winningBalance', 'referralCode', 'referredByUid', 'referredByCode', 'referralCount', 'referralEarnings', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'ign', 'gameUid', 'phone', 'wallet', 'winningBalance', 'referralCode', 'referredByUid', 'referredByCode', 'referralCount', 'referralEarnings', 'vipPassCount', 'vipTotalSpent', 'createdAt', 'updatedAt']) &&
                        isValidUserProfile(incoming()) &&
                        (incoming().get('referralCode', '') == '' ||
                         existsAfter(/databases/$(database)/documents/referralCodes/$(incoming().referralCode))) &&
@@ -648,7 +781,10 @@ service cloud.firestore {
                           incoming().diff(existing()).affectedKeys().hasOnly(['wallet', 'updatedAt']) &&
                           (isValidAdRewardWalletIncrement(userId) ||
                            isValidDailyBonusWalletIncrement(userId) ||
-                           isValidReferralMilestoneWalletIncrement(userId)))
+                           isValidReferralMilestoneWalletIncrement(userId))) ||
+                         (request.auth.uid == userId &&
+                          (isValidVipPassPurchaseUserUpdate(userId) ||
+                           isValidPassClaimUserUpdate(userId)))
                        );
       allow delete: if false;
     }
@@ -845,8 +981,8 @@ service cloud.firestore {
                          !exists(/databases/$(database)/documents/settings/app) ||
                          (
                            incoming().amount >= get(/databases/$(database)/documents/settings/app).data.get('minWithdrawal', 1) &&
-                           incoming().get('feeAmount', 0) * 100 <= incoming().amount * get(/databases/$(database)/documents/settings/app).data.get('withdrawalFeePercent', 0) &&
-                           (incoming().get('feeAmount', 0) + 1) * 100 > incoming().amount * get(/databases/$(database)/documents/settings/app).data.get('withdrawalFeePercent', 0)
+                           incoming().get('feeAmount', 0) * 100 <= incoming().amount * effectiveWithdrawalFeePercent(request.auth.uid, get(/databases/$(database)/documents/settings/app).data.get('withdrawalFeePercent', 0)) &&
+                           (incoming().get('feeAmount', 0) + 1) * 100 > incoming().amount * effectiveWithdrawalFeePercent(request.auth.uid, get(/databases/$(database)/documents/settings/app).data.get('withdrawalFeePercent', 0))
                          )
                        ) &&
                        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('winningBalance', 0) >= incoming().amount &&
@@ -1117,6 +1253,38 @@ service cloud.firestore {
                        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('referralCount', 0) >= incoming().tier &&
                        incoming().referralCountAtClaim == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('referralCount', 0) &&
                        getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.wallet == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.wallet + incoming().bonusAmount;
+      allow update, delete: if false;
+    }
+
+    match /vipPasses/{passId} {
+      allow get: if isSignedIn() && isValidId(passId) && (
+                    isAdmin() ||
+                    (resource != null && resource.data.userId == request.auth.uid)
+                  );
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(passId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'ign', 'pricePaid', 'durationDays', 'purchasedAt', 'expiresAt']) &&
+                       incoming().keys().hasOnly(['userId', 'ign', 'pricePaid', 'durationDays', 'purchasedAt', 'expiresAt']) &&
+                       isValidVipPass(incoming()) &&
+                       canCreateVipPassDoc(passId, request.auth.uid, incoming());
+      allow update, delete: if false;
+    }
+
+    match /passClaims/{claimId} {
+      allow get: if isSignedIn() && isValidId(claimId) && (
+                    isAdmin() ||
+                    (resource == null && claimId.matches('^' + request.auth.uid + '_(FREE|PRO)_[1-5]$')) ||
+                    (resource != null && resource.data.userId == request.auth.uid)
+                  );
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(claimId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'track', 'tier', 'bonusAmount', 'xpAtClaim', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'track', 'tier', 'bonusAmount', 'xpAtClaim', 'createdAt']) &&
+                       canCreatePassClaimDoc(claimId, request.auth.uid, incoming());
       allow update, delete: if false;
     }
   }

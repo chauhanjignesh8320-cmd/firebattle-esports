@@ -299,6 +299,7 @@ private fun AuthenticatedArenaShell(
     val dailyBonusState by playerViewModel.dailyBonusState.collectAsStateWithLifecycle()
     val activeTasksState by playerViewModel.activeTasksState.collectAsStateWithLifecycle()
     val myTaskClaimsState by playerViewModel.myTaskClaimsState.collectAsStateWithLifecycle()
+    val myPassClaimsState by playerViewModel.myPassClaimsState.collectAsStateWithLifecycle()
     val playerBusy by playerViewModel.isBusy.collectAsStateWithLifecycle()
 
     var currentMode by rememberSaveable { mutableStateOf(AppMode.PLAYER) }
@@ -666,6 +667,7 @@ private fun AuthenticatedArenaShell(
                             val allTaskClaims by adminViewModel.allTaskClaimsState.collectAsStateWithLifecycle()
                             val allAdRewardStates by adminViewModel.allAdRewardStates.collectAsStateWithLifecycle()
                             val allDailyBonusStates by adminViewModel.allDailyBonusStates.collectAsStateWithLifecycle()
+                            val allVipPasses by adminViewModel.allVipPassesState.collectAsStateWithLifecycle()
                             val adminBusy by adminViewModel.isBusy.collectAsStateWithLifecycle()
 
                             var savedAutoSchedule by remember {
@@ -686,6 +688,7 @@ private fun AuthenticatedArenaShell(
                                 taskClaimsState = allTaskClaims,
                                 adRewardStatesState = allAdRewardStates,
                                 dailyBonusStatesState = allDailyBonusStates,
+                                allVipPassesState = allVipPasses,
                                 isBusy = adminBusy,
                                 openDepositsTrigger = adminDepositsTabTrigger,
                                 autoSchedule = savedAutoSchedule,
@@ -808,6 +811,7 @@ private fun AuthenticatedArenaShell(
                                 dailyBonusState = (dailyBonusState as? UiState.Success)?.data,
                                 activeTasks = (activeTasksState as? UiState.Success)?.data.orEmpty(),
                                 myTaskClaims = (myTaskClaimsState as? UiState.Success)?.data.orEmpty(),
+                                myPassClaims = (myPassClaimsState as? UiState.Success)?.data.orEmpty(),
                                 showEarnArena = showEarnArena,
                                 onSetShowEarnArena = { showEarnArena = it },
                                 selectedTab = selectedPlayerTab,
@@ -847,6 +851,12 @@ private fun AuthenticatedArenaShell(
                                 },
                                 onClaimScratchReward = { prize ->
                                     playerViewModel.claimScratchReward(prize)
+                                },
+                                onPurchaseVipPass = {
+                                    playerViewModel.purchaseVipPass(profile)
+                                },
+                                onClaimPassTier = { tier, track ->
+                                    playerViewModel.claimBooyahPassTier(tier, track)
                                 },
                                 onSubmitTaskClaim = { task, proofText, onSuccess ->
                                     playerViewModel.submitTaskClaim(task, profile, proofText, onSuccess)

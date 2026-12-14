@@ -129,7 +129,9 @@ fun CreateTournamentCard(
         MatchQuickPreset("1vs1 Lone Wolf", null, MatchMode.LONE_WOLF, TeamFormat.ONE_VS_ONE, "50", "80", "0", "2", "Iron Cage"),
         MatchQuickPreset("2vs2 CS Duo", null, MatchMode.CLASH_SQUAD, TeamFormat.TWO_VS_TWO, "50", "160", "0", "4", "Bermuda CS"),
         MatchQuickPreset("4vs4 CS Squad", null, MatchMode.CLASH_SQUAD, TeamFormat.FOUR_VS_FOUR, "50", "320", "10", "8", "Kalahari CS"),
+        MatchQuickPreset("💰 40% Profit 4v4", null, MatchMode.CLASH_SQUAD, TeamFormat.FOUR_VS_FOUR, "50", "240", "0", "8", "Bermuda CS"),
         MatchQuickPreset("₹20 Custom Room", null, MatchMode.CUSTOM, TeamFormat.FULL_MAP, "20", "650", "10", "48", "Bermuda"),
+        MatchQuickPreset("🔥 38% Mega Custom", null, MatchMode.CUSTOM, TeamFormat.FULL_MAP, "30", "750", "5", "48", "Bermuda"),
         MatchQuickPreset("₹50 Pro Custom", null, MatchMode.CUSTOM, TeamFormat.FULL_MAP, "50", "1600", "25", "48", "Bermuda")
     )
 

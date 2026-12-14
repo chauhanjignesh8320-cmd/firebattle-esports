@@ -82,6 +82,7 @@ import com.example.ads.UnityAdsController
 import com.example.data.model.AdRewardState
 import com.example.data.model.AppSettings
 import com.example.data.model.AppTask
+import com.example.data.model.BooyahPassClaim
 import com.example.data.model.DailyBonusState
 import com.example.data.model.DepositRequest
 import com.example.data.model.MatchRegistration
@@ -140,6 +141,7 @@ fun PlayerWalletSection(
     dailyBonusState: DailyBonusState? = null,
     activeTasks: List<AppTask> = emptyList(),
     myTaskClaims: List<TaskClaim> = emptyList(),
+    myPassClaims: List<BooyahPassClaim> = emptyList(),
     isBusy: Boolean,
     onBackToHome: () -> Unit,
     onSubmitDeposit: (String, String, () -> Unit) -> Unit,
@@ -173,7 +175,9 @@ fun PlayerWalletSection(
         adRewardState?.totalAdEarnings,
         dailyBonusState?.totalStreakEarnings,
         dailyBonusState?.totalSpinEarnings,
-        myTaskClaims
+        dailyBonusState?.totalScratchEarnings,
+        myTaskClaims,
+        myPassClaims
     ) {
         val winningBal = profile.winningBalance.coerceIn(0L, profile.wallet)
         val nonWinning = (profile.wallet - winningBal).coerceAtLeast(0L)
@@ -181,14 +185,18 @@ fun PlayerWalletSection(
         val adBonusEarned = (adRewardState?.totalAdEarnings ?: 0L).coerceAtLeast(0L)
         val streakBonusEarned = (dailyBonusState?.totalStreakEarnings ?: 0L).coerceAtLeast(0L)
         val spinBonusEarned = (dailyBonusState?.totalSpinEarnings ?: 0L).coerceAtLeast(0L)
+        val scratchBonusEarned = (dailyBonusState?.totalScratchEarnings ?: 0L).coerceAtLeast(0L)
         val taskBonusEarned = myTaskClaims.filter { it.status == "Approved" }.sumOf { it.rewardBonus }
+        val passBonusEarned = myPassClaims.sumOf { it.bonusAmount }
         val bonusBal = (
             profile.referralEarnings +
                 depositBonusEarned +
                 adBonusEarned +
                 streakBonusEarned +
                 spinBonusEarned +
-                taskBonusEarned
+                scratchBonusEarned +
+                taskBonusEarned +
+                passBonusEarned
             ).coerceIn(0L, nonWinning)
         val depositedBal = (nonWinning - bonusBal).coerceAtLeast(0L)
         Triple(depositedBal, winningBal, bonusBal)
@@ -447,7 +455,8 @@ fun PlayerWalletSection(
                                     dailyBonusState = dailyBonusState,
                                     activeTasks = activeTasks,
                                     darkTheme = false,
-                                    onOpenEarnHub = onOpenEarnHub
+                                    onOpenEarnHub = onOpenEarnHub,
+                                    isVip = profile.isVipActive()
                                 )
                                 WalletOverviewPromptCard(
                                     profile = profile,
@@ -791,10 +800,18 @@ private fun WalletOverviewPromptCard(
                 }
             }
 
+            val isVip = profile.isVipActive()
+            val effectiveFee = profile.effectiveWithdrawalFeePercent(settings.withdrawalFeePercent)
+            val feeNote = if (isVip) {
+                "Fee: $effectiveFee% (👑 PRO VIP 50% OFF)"
+            } else {
+                "Fee: $effectiveFee%"
+            }
             Text(
-                text = "Min Withdraw: ₹${settings.minWithdrawal} • Fee: ${settings.withdrawalFeePercent}% • Player: ${profile.ign}",
+                text = "Min Withdraw: ₹${settings.minWithdrawal} • $feeNote • Player: ${profile.ign}",
                 style = MaterialTheme.typography.labelSmall,
-                color = ArenaInkMuted,
+                color = if (isVip) EmeraldWin else ArenaInkMuted,
+                fontWeight = if (isVip) FontWeight.Bold else FontWeight.Normal,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -1036,7 +1053,8 @@ private fun WithdrawRealUpiPanel(
     var wdUpi by rememberSaveable { mutableStateOf("") }
 
     val enteredWdAmount = wdAmount.toLongOrNull() ?: 0L
-    val feePercent = settings.withdrawalFeePercent
+    val isVip = profile.isVipActive()
+    val feePercent = profile.effectiveWithdrawalFeePercent(settings.withdrawalFeePercent)
     val minWithdrawal = settings.minWithdrawal
     val calcFee = if (enteredWdAmount > 0L) (enteredWdAmount * feePercent) / 100L else 0L
     val calcNet = (enteredWdAmount - calcFee).coerceAtLeast(0L)
@@ -1104,9 +1122,16 @@ private fun WithdrawRealUpiPanel(
             }
 
             Text(
-                text = "Min Withdrawal: ₹$minWithdrawal • Fee: $feePercent% • Only Winning Balance (₹$winningBalance) is withdrawable",
+                text = if (isVip) {
+                    "Min Withdrawal: ₹$minWithdrawal • Fee: $feePercent% (👑 PRO VIP 50% OFF) • Winning: ₹$winningBalance"
+                } else if (settings.hasVipPassEnabled && settings.withdrawalFeePercent >= 2L) {
+                    "Min Withdrawal: ₹$minWithdrawal • Fee: $feePercent% (PRO VIP cuts fee to ${settings.withdrawalFeePercent / 2}%)"
+                } else {
+                    "Min Withdrawal: ₹$minWithdrawal • Fee: $feePercent% • Only Winning Balance (₹$winningBalance) is withdrawable"
+                },
                 style = MaterialTheme.typography.labelSmall,
-                color = ArenaInkMuted
+                color = if (isVip) EmeraldWin else ArenaInkMuted,
+                fontWeight = if (isVip) FontWeight.SemiBold else FontWeight.Normal
             )
 
             if (winningBalance < minWithdrawal) {
@@ -1153,7 +1178,11 @@ private fun WithdrawRealUpiPanel(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("Platform Fee ($feePercent%)", style = MaterialTheme.typography.bodySmall, color = ArenaInkMuted)
+                            Text(
+                                text = if (isVip) "Platform Fee ($feePercent% VIP)" else "Platform Fee ($feePercent%)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (isVip) EmeraldWin else ArenaInkMuted
+                            )
                             Text("-₹$calcFee", style = MaterialTheme.typography.bodySmall, color = BlazeOrange, fontWeight = FontWeight.SemiBold)
                         }
                         Row(

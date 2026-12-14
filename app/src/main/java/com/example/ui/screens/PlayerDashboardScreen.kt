@@ -106,6 +106,7 @@ import com.example.ads.UnityBannerAdSlot
 import com.example.data.model.AdRewardState
 import com.example.data.model.AppSettings
 import com.example.data.model.AppTask
+import com.example.data.model.BooyahPassClaim
 import com.example.data.model.DailyBonusState
 import com.example.data.model.DepositRequest
 import com.example.data.model.MatchMode
@@ -169,6 +170,7 @@ fun PlayerDashboardScreen(
     dailyBonusState: DailyBonusState? = null,
     activeTasks: List<AppTask> = emptyList(),
     myTaskClaims: List<TaskClaim> = emptyList(),
+    myPassClaims: List<BooyahPassClaim> = emptyList(),
     showEarnArena: Boolean = false,
     onSetShowEarnArena: (Boolean) -> Unit = {},
     selectedTab: PlayerTab = PlayerTab.TOURNAMENTS,
@@ -188,6 +190,8 @@ fun PlayerDashboardScreen(
     onClaimDailyCheckIn: () -> Unit = {},
     onClaimSpinReward: (Long, Boolean) -> Unit = { _, _ -> },
     onClaimScratchReward: (Long) -> Unit = {},
+    onPurchaseVipPass: () -> Unit = {},
+    onClaimPassTier: (Long, String) -> Unit = { _, _ -> },
     onSubmitTaskClaim: (AppTask, String, () -> Unit) -> Unit = { _, _, _ -> },
     onUpdateProfile: (ign: String, gameUid: String, phone: String, onSuccess: () -> Unit) -> Unit,
     onCopyFeedback: (String) -> Unit,
@@ -236,11 +240,14 @@ fun PlayerDashboardScreen(
             dailyBonusState = dailyBonusState,
             activeTasks = activeTasks,
             myTaskClaims = myTaskClaims,
+            myPassClaims = myPassClaims,
             isBusy = isBusy,
             onClaimWatchedAdReward = onClaimWatchedAdReward,
             onClaimDailyCheckIn = onClaimDailyCheckIn,
             onClaimSpinReward = onClaimSpinReward,
             onClaimScratchReward = onClaimScratchReward,
+            onPurchaseVipPass = onPurchaseVipPass,
+            onClaimPassTier = onClaimPassTier,
             onSubmitTaskClaim = onSubmitTaskClaim,
             onBackToHome = { onSetShowEarnArena(false) },
             onOpenWallet = {
@@ -311,6 +318,7 @@ fun PlayerDashboardScreen(
                             dailyBonusState = dailyBonusState,
                             activeTasks = activeTasks,
                             myTaskClaims = myTaskClaims,
+                            myPassClaims = myPassClaims,
                             initialReferralCode = initialReferralCode,
                             referralDeepLinkTrigger = referralDeepLinkTrigger,
                             isBusy = isBusy,
@@ -325,6 +333,7 @@ fun PlayerDashboardScreen(
                             onSubmitWithdrawal = onSubmitWithdrawal,
                             onApplyReferralCode = onApplyReferralCode,
                             onClaimReferralMilestone = onClaimReferralMilestone,
+                            onPurchaseVipPass = onPurchaseVipPass,
                             onUpdateProfile = onUpdateProfile,
                             onOpenAlerts = { showAlertsDialog = true },
                             onCopyFeedback = onCopyFeedback,
@@ -390,6 +399,7 @@ fun PlayerDashboardScreen(
                     dailyBonusState = dailyBonusState,
                     activeTasks = activeTasks,
                     myTaskClaims = myTaskClaims,
+                    myPassClaims = myPassClaims,
                     initialReferralCode = initialReferralCode,
                     referralDeepLinkTrigger = referralDeepLinkTrigger,
                     isBusy = isBusy,
@@ -404,6 +414,7 @@ fun PlayerDashboardScreen(
                     onSubmitWithdrawal = onSubmitWithdrawal,
                     onApplyReferralCode = onApplyReferralCode,
                     onClaimReferralMilestone = onClaimReferralMilestone,
+                    onPurchaseVipPass = onPurchaseVipPass,
                     onUpdateProfile = onUpdateProfile,
                     onOpenAlerts = { showAlertsDialog = true },
                     onCopyFeedback = onCopyFeedback,
@@ -573,6 +584,7 @@ private fun PlayerTabContent(
     dailyBonusState: DailyBonusState? = null,
     activeTasks: List<AppTask> = emptyList(),
     myTaskClaims: List<TaskClaim> = emptyList(),
+    myPassClaims: List<BooyahPassClaim> = emptyList(),
     initialReferralCode: String = "",
     referralDeepLinkTrigger: Int = 0,
     isBusy: Boolean,
@@ -587,6 +599,7 @@ private fun PlayerTabContent(
     onSubmitWithdrawal: (String, String, () -> Unit) -> Unit,
     onApplyReferralCode: (String, () -> Unit) -> Unit,
     onClaimReferralMilestone: (Long) -> Unit = {},
+    onPurchaseVipPass: () -> Unit = {},
     onUpdateProfile: (String, String, String, () -> Unit) -> Unit,
     onOpenAlerts: () -> Unit = {},
     onCopyFeedback: (String) -> Unit,
@@ -609,6 +622,7 @@ private fun PlayerTabContent(
             dailyBonusState = dailyBonusState,
             activeTasks = activeTasks,
             milestoneClaims = milestoneClaimsList,
+            myPassClaims = myPassClaims,
             isBusy = isBusy,
             onSelectTab = onSelectTab,
             onOpenEarnHub = onOpenEarnHub,
@@ -616,6 +630,7 @@ private fun PlayerTabContent(
             onRequestJoin = onRequestJoin,
             onInspectMatch = onInspectMatch,
             onClaimMilestone = onClaimReferralMilestone,
+            onPurchaseVipPass = onPurchaseVipPass,
             onCopyFeedback = onCopyFeedback,
             modifier = modifier
         )
@@ -630,6 +645,7 @@ private fun PlayerTabContent(
             dailyBonusState = dailyBonusState,
             activeTasks = activeTasks,
             myTaskClaims = myTaskClaims,
+            myPassClaims = myPassClaims,
             isBusy = isBusy,
             onBackToHome = { onSelectTab(PlayerTab.TOURNAMENTS) },
             onSubmitDeposit = onSubmitDeposit,
@@ -764,6 +780,7 @@ private fun TournamentsSection(
     dailyBonusState: DailyBonusState? = null,
     activeTasks: List<AppTask> = emptyList(),
     milestoneClaims: List<ReferralMilestoneClaim> = emptyList(),
+    myPassClaims: List<BooyahPassClaim> = emptyList(),
     isBusy: Boolean,
     onSelectTab: (PlayerTab) -> Unit,
     onOpenEarnHub: () -> Unit = {},
@@ -771,6 +788,7 @@ private fun TournamentsSection(
     onRequestJoin: (TournamentMatch) -> Unit,
     onInspectMatch: (TournamentMatch) -> Unit,
     onClaimMilestone: (Long) -> Unit = {},
+    onPurchaseVipPass: () -> Unit = {},
     onCopyFeedback: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -841,6 +859,7 @@ private fun TournamentsSection(
             dailyBonusState = dailyBonusState,
             activeTasks = activeTasks,
             milestoneClaims = milestoneClaims,
+            myPassClaims = myPassClaims,
             isBusy = isBusy,
             onOpenArenaFilter = { selection ->
                 feedFilter = when {
@@ -857,6 +876,7 @@ private fun TournamentsSection(
             },
             onInspectMatch = onInspectMatch,
             onClaimMilestone = onClaimMilestone,
+            onPurchaseVipPass = onPurchaseVipPass,
             onOpenEarnHub = onOpenEarnHub,
             onOpenWallet = { onSelectTab(PlayerTab.WALLET) },
             onOpenRefer = { onSelectTab(PlayerTab.REFER) },

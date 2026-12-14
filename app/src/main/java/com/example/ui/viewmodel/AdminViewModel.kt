@@ -19,6 +19,7 @@ import com.example.data.model.TaskClaim
 import com.example.data.model.TournamentMatch
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
+import com.example.data.model.VipPassPurchase
 import com.example.data.model.WithdrawalRequest
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -73,7 +74,10 @@ data class AdminSettingsDraft(
     val dailyAdSpinsText: String = "2",
     val spinMaxRewardText: String = "10",
     val tasksEnabled: Boolean = true,
-    val offerwallUrl: String = ""
+    val offerwallUrl: String = "",
+    val vipPassEnabled: Boolean = true,
+    val vipPassPriceText: String = "49",
+    val vipPassDaysText: String = "30"
 )
 
 class AdminViewModel(
@@ -176,6 +180,10 @@ class AdminViewModel(
 
     val allDailyBonusStates: StateFlow<UiState<List<DailyBonusState>>> = repository.observeAllDailyBonusStates(currentUserId)
         .toUiState("daily bonus")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
+
+    val allVipPassesState: StateFlow<UiState<List<VipPassPurchase>>> = repository.observeAllVipPasses(currentUserId)
+        .toUiState("vip passes")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
 
     fun createMatch(
@@ -456,6 +464,8 @@ class AdminViewModel(
         val freeSpins = draft.dailyFreeSpinsText.trim().ifEmpty { "0" }.toLongOrNull()
         val adSpins = draft.dailyAdSpinsText.trim().ifEmpty { "0" }.toLongOrNull()
         val spinMax = draft.spinMaxRewardText.trim().ifEmpty { "10" }.toLongOrNull()
+        val vipPrice = draft.vipPassPriceText.trim().ifEmpty { "49" }.toLongOrNull()
+        val vipDays = draft.vipPassDaysText.trim().ifEmpty { "30" }.toLongOrNull()
         if (bonus == null) {
             _events.tryEmit("Enter a valid numeric referral bonus (₹0 - ₹1000).")
             return
@@ -504,6 +514,14 @@ class AdminViewModel(
             _events.tryEmit("Spin wheel max reward must be between ₹1 and ₹50.")
             return
         }
+        if (vipPrice == null || vipPrice !in 19L..999L) {
+            _events.tryEmit("PRO VIP Pass price must be between ₹19 and ₹999.")
+            return
+        }
+        if (vipDays == null || vipDays !in 7L..90L) {
+            _events.tryEmit("PRO VIP Pass validity must be between 7 and 90 days.")
+            return
+        }
         runAction("Settings saved to Firestore!") {
             repository.saveAppSettings(
                 upiId = draft.upiId,
@@ -535,7 +553,10 @@ class AdminViewModel(
                 dailyAdSpins = adSpins,
                 spinMaxReward = spinMax,
                 tasksEnabled = draft.tasksEnabled,
-                offerwallUrl = draft.offerwallUrl
+                offerwallUrl = draft.offerwallUrl,
+                vipPassEnabled = draft.vipPassEnabled,
+                vipPassPrice = vipPrice,
+                vipPassDays = vipDays
             )
         }
     }

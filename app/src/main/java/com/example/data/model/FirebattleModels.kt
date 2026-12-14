@@ -166,8 +166,13 @@ data class AppSettings(
     val spinMaxReward: Long = 10L,
     val tasksEnabled: Boolean = true,
     val offerwallUrl: String = "",
+    val vipPassEnabled: Boolean = true,
+    val vipPassPrice: Long = 49L,
+    val vipPassDays: Long = 30L,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
+    val hasVipPassEnabled: Boolean
+        get() = vipPassEnabled && vipPassPrice in 19L..999L && vipPassDays in 7L..90L
     val hasActiveDepositOffer: Boolean
         get() = depositBonusPercent in 1L..100L
 
@@ -243,9 +248,28 @@ data class UserProfile(
     val referredByCode: String = "",
     val referralCount: Long = 0L,
     val referralEarnings: Long = 0L,
+    val vipExpiresAt: Timestamp? = null,
+    val vipPassCount: Long = 0L,
+    val vipTotalSpent: Long = 0L,
+    val lastVipPassId: String = "",
+    val lastPassClaimId: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
-)
+) {
+    fun isVipActive(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        val expMs = vipExpiresAt?.toDate()?.time ?: return false
+        return expMs > nowMillis
+    }
+
+    fun vipDaysRemaining(nowMillis: Long = System.currentTimeMillis()): Long {
+        val expMs = vipExpiresAt?.toDate()?.time ?: return 0L
+        if (expMs <= nowMillis) return 0L
+        return ((expMs - nowMillis) + 86_399_999L) / 86_400_000L
+    }
+
+    fun effectiveWithdrawalFeePercent(baseFeePercent: Long): Long =
+        if (isVipActive()) baseFeePercent.coerceIn(0L, 20L) / 2L else baseFeePercent.coerceIn(0L, 20L)
+}
 
 @Keep
 @IgnoreExtraProperties
@@ -340,9 +364,23 @@ data class DailyBonusState(
         return (startMs + 86_402_000L - nowMillis).coerceAtLeast(0L)
     }
 
-    fun canScratchNow(nowMillis: Long = System.currentTimeMillis()): Boolean {
+    fun isNewScratchWindow(nowMillis: Long = System.currentTimeMillis()): Boolean {
         val startMs = scratchDayStartAt?.toDate()?.time ?: return true
         return (nowMillis - startMs) >= 86_402_000L
+    }
+
+    fun effectiveScratchesToday(nowMillis: Long = System.currentTimeMillis()): Long {
+        if (isNewScratchWindow(nowMillis)) return 0L
+        return scratchesToday.coerceAtLeast(0L)
+    }
+
+    fun maxDailyScratches(isVip: Boolean = false): Long = if (isVip) 2L else 1L
+
+    fun scratchesRemaining(isVip: Boolean = false, nowMillis: Long = System.currentTimeMillis()): Long =
+        (maxDailyScratches(isVip) - effectiveScratchesToday(nowMillis)).coerceAtLeast(0L)
+
+    fun canScratchNow(isVip: Boolean = false, nowMillis: Long = System.currentTimeMillis()): Boolean {
+        return scratchesRemaining(isVip, nowMillis) > 0L
     }
 
     fun millisUntilScratchReset(nowMillis: Long = System.currentTimeMillis()): Long {
@@ -596,3 +634,60 @@ data class TaskClaim(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
+
+@Keep
+@IgnoreExtraProperties
+data class VipPassPurchase(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val ign: String = "",
+    val pricePaid: Long = 0L,
+    val durationDays: Long = 30L,
+    val purchasedAt: Timestamp? = null,
+    val expiresAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class BooyahPassClaim(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val track: String = "FREE",
+    val tier: Long = 1L,
+    val bonusAmount: Long = 0L,
+    val xpAtClaim: Long = 0L,
+    val createdAt: Timestamp? = null
+)
+
+data class BooyahPassTier(
+    val tier: Long,
+    val title: String,
+    val requiredXp: Long,
+    val freeBonus: Long,
+    val proBonus: Long
+)
+
+val BOOYAH_PASS_TIERS: List<BooyahPassTier> = listOf(
+    BooyahPassTier(tier = 1L, title = "Recruit", requiredXp = 30L, freeBonus = 1L, proBonus = 4L),
+    BooyahPassTier(tier = 2L, title = "Striker", requiredXp = 80L, freeBonus = 2L, proBonus = 6L),
+    BooyahPassTier(tier = 3L, title = "Slayer", requiredXp = 150L, freeBonus = 3L, proBonus = 8L),
+    BooyahPassTier(tier = 4L, title = "Rusher", requiredXp = 250L, freeBonus = 4L, proBonus = 10L),
+    BooyahPassTier(tier = 5L, title = "Booyah King", requiredXp = 400L, freeBonus = 5L, proBonus = 15L)
+)
+
+fun booyahBonusFor(track: String, tier: Long): Long {
+    val item = BOOYAH_PASS_TIERS.firstOrNull { it.tier == tier } ?: return 0L
+    return when (track.uppercase()) {
+        "FREE" -> item.freeBonus
+        "PRO" -> item.proBonus
+        else -> 0L
+    }
+}
+
+fun computeBooyahPassXp(
+    referralCount: Long,
+    totalBonusClaims: Long,
+    totalAdsWatched: Long
+): Long = (referralCount.coerceAtLeast(0L) * 40L) +
+    (totalBonusClaims.coerceAtLeast(0L) * 10L) +
+    (totalAdsWatched.coerceAtLeast(0L) * 15L)

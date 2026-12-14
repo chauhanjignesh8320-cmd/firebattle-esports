@@ -3218,3 +3218,512 @@ test("Squad Referral Milestones: enforces referralCount, fixed tier bonus & prev
   await assertFails(bobDb.collection("referralMilestones").get());
   await assertSucceeds(aliceDb.collection("referralMilestones").where("userId", "==", ALICE_UID).get());
 });
+
+test("PRO VIP Pass: admin config bounds, atomic purchase, winningBalance clamp & double-buy guard", async () => {
+  const adminDb = adminContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      email: "alice@example.com",
+      ign: "AliceFF",
+      gameUid: "111222",
+      phone: "9876543210",
+      wallet: 60,
+      winningBalance: 40,
+      createdAt: pastDate(100000),
+      updatedAt: pastDate(100000),
+    });
+    await db.collection("users").doc(BOB_UID).set({
+      userId: BOB_UID,
+      email: "bob@example.com",
+      ign: "BobFF",
+      gameUid: "333444",
+      phone: "9876543211",
+      wallet: 20,
+      winningBalance: 0,
+      createdAt: pastDate(100000),
+      updatedAt: pastDate(100000),
+    });
+  });
+
+  // Invalid VIP price (<19) rejected
+  await assertFails(
+    adminDb.collection("settings").doc("app").set({
+      upiId: "owner@upi",
+      upiName: "Firebattle",
+      adminPhone: "9876543210",
+      vipPassEnabled: true,
+      vipPassPrice: 5,
+      vipPassDays: 30,
+      updatedAt: pastDate(5000),
+    })
+  );
+
+  // Admin saves valid VIP config (₹49 / 30 days)
+  await assertSucceeds(
+    adminDb.collection("settings").doc("app").set({
+      upiId: "owner@upi",
+      upiName: "Firebattle",
+      adminPhone: "9876543210",
+      vipPassEnabled: true,
+      vipPassPrice: 49,
+      vipPassDays: 30,
+      updatedAt: pastDate(5000),
+    })
+  );
+
+  const buyTime = pastDate(3000);
+  const expTime = new Date(buyTime.getTime() + 30 * 24 * 60 * 60 * 1000);
+
+  // Alice cannot buy VIP pass with tampered price (₹10)
+  {
+    const badBatch = aliceDb.batch();
+    badBatch.set(aliceDb.collection("vipPasses").doc("vip_bad_1"), {
+      userId: ALICE_UID,
+      ign: "AliceFF",
+      pricePaid: 10,
+      durationDays: 30,
+      purchasedAt: buyTime,
+      expiresAt: expTime,
+    });
+    badBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
+      wallet: 50,
+      winningBalance: 40,
+      vipExpiresAt: expTime,
+      vipPassCount: 1,
+      vipTotalSpent: 10,
+      lastVipPassId: "vip_bad_1",
+      updatedAt: buyTime,
+    });
+    await assertFails(badBatch.commit());
+  }
+
+  // Bob with ₹20 cannot buy ₹49 VIP pass
+  {
+    const poorBatch = bobDb.batch();
+    poorBatch.set(bobDb.collection("vipPasses").doc("vip_bob_1"), {
+      userId: BOB_UID,
+      ign: "BobFF",
+      pricePaid: 49,
+      durationDays: 30,
+      purchasedAt: buyTime,
+      expiresAt: expTime,
+    });
+    poorBatch.update(bobDb.collection("users").doc(BOB_UID), {
+      wallet: -29,
+      winningBalance: 0,
+      vipExpiresAt: expTime,
+      vipPassCount: 1,
+      vipTotalSpent: 49,
+      lastVipPassId: "vip_bob_1",
+      updatedAt: buyTime,
+    });
+    await assertFails(poorBatch.commit());
+  }
+
+  // Valid VIP purchase by Alice (wallet 60 -> 11, winningBalance 40 -> 11 clamped!)
+  {
+    const okBatch = aliceDb.batch();
+    okBatch.set(aliceDb.collection("vipPasses").doc("vip_alice_1"), {
+      userId: ALICE_UID,
+      ign: "AliceFF",
+      pricePaid: 49,
+      durationDays: 30,
+      purchasedAt: buyTime,
+      expiresAt: expTime,
+    });
+    okBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
+      wallet: 11,
+      winningBalance: 11,
+      vipExpiresAt: expTime,
+      vipPassCount: 1,
+      vipTotalSpent: 49,
+      lastVipPassId: "vip_alice_1",
+      updatedAt: buyTime,
+    });
+    await assertSucceeds(okBatch.commit());
+  }
+
+  // Active VIP cannot stack-buy a second pass while still active
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("users").doc(ALICE_UID).update({ wallet: 100 });
+  });
+  {
+    const t2 = pastDate(1000);
+    const exp2 = new Date(t2.getTime() + 30 * 24 * 60 * 60 * 1000);
+    const dupVip = aliceDb.batch();
+    dupVip.set(aliceDb.collection("vipPasses").doc("vip_alice_2"), {
+      userId: ALICE_UID,
+      ign: "AliceFF",
+      pricePaid: 49,
+      durationDays: 30,
+      purchasedAt: t2,
+      expiresAt: exp2,
+    });
+    dupVip.update(aliceDb.collection("users").doc(ALICE_UID), {
+      wallet: 51,
+      winningBalance: 11,
+      vipExpiresAt: exp2,
+      vipPassCount: 2,
+      vipTotalSpent: 98,
+      lastVipPassId: "vip_alice_2",
+      updatedAt: t2,
+    });
+    await assertFails(dupVip.commit());
+  }
+
+  // Cross-user privacy: Bob cannot read Alice's VIP pass receipt; Admin can list all
+  await assertFails(bobDb.collection("vipPasses").doc("vip_alice_1").get());
+  await assertFails(bobDb.collection("vipPasses").get());
+  await assertSucceeds(aliceDb.collection("vipPasses").where("userId", "==", ALICE_UID).get());
+  await assertSucceeds(adminDb.collection("vipPasses").get());
+});
+
+test("VIP Perks: 50% Withdrawal Fee Discount & 2X Daily Mystery Scratch", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const futureVip = new Date(Date.now() + 15 * 24 * 60 * 60 * 1000);
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("settings").doc("app").set({
+      upiId: "owner@upi",
+      upiName: "Firebattle",
+      adminPhone: "9876543210",
+      withdrawalFeePercent: 10,
+      minWithdrawal: 50,
+      updatedAt: pastDate(60000),
+    });
+    await db.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      email: "alice@example.com",
+      ign: "AliceVIP",
+      gameUid: "111222",
+      phone: "9876543210",
+      wallet: 200,
+      winningBalance: 200,
+      vipExpiresAt: futureVip,
+      vipPassCount: 1,
+      vipTotalSpent: 49,
+      createdAt: pastDate(60000),
+      updatedAt: pastDate(60000),
+    });
+    await db.collection("users").doc(BOB_UID).set({
+      userId: BOB_UID,
+      email: "bob@example.com",
+      ign: "BobReg",
+      gameUid: "333444",
+      phone: "9876543211",
+      wallet: 200,
+      winningBalance: 200,
+      createdAt: pastDate(60000),
+      updatedAt: pastDate(60000),
+    });
+  });
+
+  // VIP Alice pays 5% fee on ₹100 withdrawal = ₹5 fee, ₹95 net (10% / 2 = 5%)
+  {
+    const t = pastDate(10000);
+    const batch = aliceDb.batch();
+    batch.set(aliceDb.collection("withdrawals").doc("wd_alice_vip"), {
+      userId: ALICE_UID,
+      phone: "9876543210",
+      ign: "AliceVIP",
+      amount: 100,
+      feeAmount: 5,
+      netPayout: 95,
+      upiId: "alice@upi",
+      status: "Pending",
+      createdAt: t,
+      updatedAt: t,
+    });
+    batch.update(aliceDb.collection("users").doc(ALICE_UID), {
+      wallet: 100,
+      winningBalance: 100,
+      updatedAt: t,
+    });
+    await assertSucceeds(batch.commit());
+  }
+
+  // Non-VIP Bob trying to claim 5% fee MUST fail (must pay full 10% = ₹10 fee)
+  {
+    const t = pastDate(10000);
+    const badBobWd = bobDb.batch();
+    badBobWd.set(bobDb.collection("withdrawals").doc("wd_bob_bad"), {
+      userId: BOB_UID,
+      phone: "9876543211",
+      ign: "BobReg",
+      amount: 100,
+      feeAmount: 5,
+      netPayout: 95,
+      upiId: "bob@upi",
+      status: "Pending",
+      createdAt: t,
+      updatedAt: t,
+    });
+    badBobWd.update(bobDb.collection("users").doc(BOB_UID), {
+      wallet: 100,
+      winningBalance: 100,
+      updatedAt: t,
+    });
+    await assertFails(badBobWd.commit());
+  }
+
+  // VIP Alice can scratch TWICE within 24h window, 3rd scratch blocked
+  const s1 = pastDate(20000);
+  {
+    const b1 = aliceDb.batch();
+    b1.set(aliceDb.collection("dailyBonusStates").doc(ALICE_UID), {
+      userId: ALICE_UID,
+      streakCount: 0,
+      totalCheckIns: 0,
+      totalStreakEarnings: 0,
+      freeSpinsToday: 0,
+      adSpinsToday: 0,
+      totalSpins: 0,
+      totalSpinEarnings: 0,
+      scratchDayStartAt: s1,
+      scratchesToday: 1,
+      totalScratches: 1,
+      totalScratchEarnings: 4,
+      lastClaimType: "SCRATCH_FREE",
+      lastClaimAmount: 4,
+      lastClaimAt: s1,
+      totalClaimCount: 1,
+    });
+    b1.update(aliceDb.collection("users").doc(ALICE_UID), {
+      wallet: 104,
+      updatedAt: s1,
+    });
+    await assertSucceeds(b1.commit());
+  }
+
+  const s2 = pastDate(10000);
+  {
+    const b2 = aliceDb.batch();
+    b2.update(aliceDb.collection("dailyBonusStates").doc(ALICE_UID), {
+      scratchDayStartAt: s1,
+      scratchesToday: 2,
+      totalScratches: 2,
+      totalScratchEarnings: 10,
+      lastClaimType: "SCRATCH_FREE",
+      lastClaimAmount: 6,
+      lastClaimAt: s2,
+      totalClaimCount: 2,
+    });
+    b2.update(aliceDb.collection("users").doc(ALICE_UID), {
+      wallet: 110,
+      updatedAt: s2,
+    });
+    await assertSucceeds(b2.commit());
+  }
+
+  // 3rd scratch inside same 24h MUST fail even for VIP
+  const s3 = pastDate(2000);
+  {
+    const b3 = aliceDb.batch();
+    b3.update(aliceDb.collection("dailyBonusStates").doc(ALICE_UID), {
+      scratchDayStartAt: s1,
+      scratchesToday: 3,
+      totalScratches: 3,
+      totalScratchEarnings: 15,
+      lastClaimType: "SCRATCH_FREE",
+      lastClaimAmount: 5,
+      lastClaimAt: s3,
+      totalClaimCount: 3,
+    });
+    b3.update(aliceDb.collection("users").doc(ALICE_UID), {
+      wallet: 115,
+      updatedAt: s3,
+    });
+    await assertFails(b3.commit());
+  }
+});
+
+test("Booyah Pass: computes verified XP, unlocks Free & PRO tiers, and blocks cheats", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const futureVip = new Date(Date.now() + 20 * 24 * 60 * 60 * 1000);
+
+  // Alice has VIP + 1 referral (40 XP) + 2 bonus claims (20 XP) + 2 ads watched (30 XP) = 90 XP (>= Tier 1 30 XP & Tier 2 80 XP)
+  // Bob has NO VIP + 0 referrals + 2 bonus claims (20 XP) + 1 ad (15 XP) = 35 XP (>= Tier 1 30 XP only)
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      email: "alice@example.com",
+      ign: "AliceVIP",
+      gameUid: "111222",
+      phone: "9876543210",
+      wallet: 50,
+      winningBalance: 0,
+      referralCount: 1,
+      vipExpiresAt: futureVip,
+      createdAt: pastDate(100000),
+      updatedAt: pastDate(100000),
+    });
+    await db.collection("dailyBonusStates").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      streakCount: 2,
+      lastCheckInAt: pastDate(20000),
+      totalCheckIns: 2,
+      totalStreakEarnings: 3,
+      freeSpinsToday: 0,
+      adSpinsToday: 0,
+      totalSpins: 0,
+      totalSpinEarnings: 0,
+      lastClaimType: "CHECKIN",
+      lastClaimAmount: 2,
+      lastClaimAt: pastDate(20000),
+      totalClaimCount: 2,
+    });
+    await db.collection("adRewardStates").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      dayStartAt: pastDate(20000),
+      adsWatchedToday: 2,
+      totalAdsWatched: 2,
+      totalAdEarnings: 2,
+      lastRewardAmount: 1,
+      lastAdRewardAt: pastDate(20000),
+    });
+
+    await db.collection("users").doc(BOB_UID).set({
+      userId: BOB_UID,
+      email: "bob@example.com",
+      ign: "BobReg",
+      gameUid: "333444",
+      phone: "9876543211",
+      wallet: 10,
+      winningBalance: 0,
+      referralCount: 0,
+      createdAt: pastDate(100000),
+      updatedAt: pastDate(100000),
+    });
+    await db.collection("dailyBonusStates").doc(BOB_UID).set({
+      userId: BOB_UID,
+      streakCount: 2,
+      lastCheckInAt: pastDate(20000),
+      totalCheckIns: 2,
+      totalStreakEarnings: 3,
+      freeSpinsToday: 0,
+      adSpinsToday: 0,
+      totalSpins: 0,
+      totalSpinEarnings: 0,
+      lastClaimType: "CHECKIN",
+      lastClaimAmount: 2,
+      lastClaimAt: pastDate(20000),
+      totalClaimCount: 2,
+    });
+    await db.collection("adRewardStates").doc(BOB_UID).set({
+      userId: BOB_UID,
+      dayStartAt: pastDate(20000),
+      adsWatchedToday: 1,
+      totalAdsWatched: 1,
+      totalAdEarnings: 1,
+      lastRewardAmount: 1,
+      lastAdRewardAt: pastDate(20000),
+    });
+  });
+
+  const t1 = pastDate(5000);
+
+  // Non-VIP Bob CANNOT claim PRO Tier 1
+  {
+    const bobPro = bobDb.batch();
+    bobPro.set(bobDb.collection("passClaims").doc(`${BOB_UID}_PRO_1`), {
+      userId: BOB_UID,
+      track: "PRO",
+      tier: 1,
+      bonusAmount: 4,
+      xpAtClaim: 35,
+      createdAt: t1,
+    });
+    bobPro.update(bobDb.collection("users").doc(BOB_UID), {
+      wallet: 14,
+      lastPassClaimId: `${BOB_UID}_PRO_1`,
+      updatedAt: t1,
+    });
+    await assertFails(bobPro.commit());
+  }
+
+  // Non-VIP Bob CAN claim FREE Tier 1 (+₹1)
+  {
+    const bobFree = bobDb.batch();
+    bobFree.set(bobDb.collection("passClaims").doc(`${BOB_UID}_FREE_1`), {
+      userId: BOB_UID,
+      track: "FREE",
+      tier: 1,
+      bonusAmount: 1,
+      xpAtClaim: 35,
+      createdAt: t1,
+    });
+    bobFree.update(bobDb.collection("users").doc(BOB_UID), {
+      wallet: 11,
+      lastPassClaimId: `${BOB_UID}_FREE_1`,
+      updatedAt: t1,
+    });
+    await assertSucceeds(bobFree.commit());
+  }
+
+  // VIP Alice (90 XP) CANNOT claim Tier 3 (requires 150 XP)
+  {
+    const tooHigh = aliceDb.batch();
+    tooHigh.set(aliceDb.collection("passClaims").doc(`${ALICE_UID}_PRO_3`), {
+      userId: ALICE_UID,
+      track: "PRO",
+      tier: 3,
+      bonusAmount: 8,
+      xpAtClaim: 90,
+      createdAt: t1,
+    });
+    tooHigh.update(aliceDb.collection("users").doc(ALICE_UID), {
+      wallet: 58,
+      lastPassClaimId: `${ALICE_UID}_PRO_3`,
+      updatedAt: t1,
+    });
+    await assertFails(tooHigh.commit());
+  }
+
+  // VIP Alice (90 XP) CAN claim PRO Tier 2 (+₹6, wallet 50 -> 56)
+  {
+    const okPro = aliceDb.batch();
+    okPro.set(aliceDb.collection("passClaims").doc(`${ALICE_UID}_PRO_2`), {
+      userId: ALICE_UID,
+      track: "PRO",
+      tier: 2,
+      bonusAmount: 6,
+      xpAtClaim: 90,
+      createdAt: t1,
+    });
+    okPro.update(aliceDb.collection("users").doc(ALICE_UID), {
+      wallet: 56,
+      lastPassClaimId: `${ALICE_UID}_PRO_2`,
+      updatedAt: t1,
+    });
+    await assertSucceeds(okPro.commit());
+  }
+
+  // Duplicate claim MUST fail
+  {
+    const dup = aliceDb.batch();
+    dup.set(aliceDb.collection("passClaims").doc(`${ALICE_UID}_PRO_2`), {
+      userId: ALICE_UID,
+      track: "PRO",
+      tier: 2,
+      bonusAmount: 6,
+      xpAtClaim: 90,
+      createdAt: pastDate(2000),
+    });
+    dup.update(aliceDb.collection("users").doc(ALICE_UID), {
+      wallet: 62,
+      lastPassClaimId: `${ALICE_UID}_PRO_2`,
+      updatedAt: pastDate(2000),
+    });
+    await assertFails(dup.commit());
+  }
+});
+

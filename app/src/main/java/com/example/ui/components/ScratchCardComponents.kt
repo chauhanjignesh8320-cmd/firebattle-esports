@@ -39,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -88,10 +89,13 @@ fun MysteryScratchPromoCard(
     isBusy: Boolean,
     darkTheme: Boolean,
     onOpenScratch: () -> Unit,
+    isVip: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val nowMs = System.currentTimeMillis()
-    val canScratch = dailyBonusState?.canScratchNow(nowMs) ?: true
+    val maxCards = dailyBonusState?.maxDailyScratches(isVip) ?: if (isVip) 2L else 1L
+    val remainingCards = dailyBonusState?.scratchesRemaining(isVip, nowMs) ?: maxCards
+    val canScratch = remainingCards > 0L
     val totalEarned = dailyBonusState?.totalScratchEarnings ?: 0L
 
     val cardColor = if (darkTheme) ArenaSlateDark else ArenaLightSurface
@@ -150,13 +154,13 @@ fun MysteryScratchPromoCard(
                         fontWeight = FontWeight.ExtraBold
                     )
                     Surface(
-                        color = BlazeOrange.copy(alpha = 0.2f),
+                        color = if (isVip) CoinGold.copy(alpha = 0.22f) else BlazeOrange.copy(alpha = 0.2f),
                         shape = RoundedCornerShape(6.dp)
                     ) {
                         Text(
-                            text = "WIN ₹1–₹10",
+                            text = if (isVip) "2X VIP • ₹1–₹10" else "WIN ₹1–₹10",
                             style = MaterialTheme.typography.labelSmall,
-                            color = BlazeOrange,
+                            color = if (isVip) CoinGold else BlazeOrange,
                             fontWeight = FontWeight.ExtraBold,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
@@ -164,12 +168,12 @@ fun MysteryScratchPromoCard(
                 }
                 val detailText = when {
                     canScratch && totalEarned > 0L ->
-                        "1 Free Card Ready! Rub foil to reveal • Total Won: ₹$totalEarned"
+                        "$remainingCards/$maxCards Scratch Card(s) Ready! • Total Won: ₹$totalEarned"
                     canScratch ->
-                        "1 Free Scratch Card Ready! Rub foil to win instant match bonus"
+                        "$remainingCards/$maxCards Scratch Card(s) Ready! Rub foil for instant bonus"
                     else -> {
                         val resetIn = formatScratchCountdown(dailyBonusState?.millisUntilScratchReset(nowMs) ?: 0L)
-                        "Claimed today (Total ₹$totalEarned) • Next card in $resetIn"
+                        "Claimed $maxCards/$maxCards today (Total ₹$totalEarned) • Next in $resetIn"
                     }
                 }
                 Text(
@@ -209,12 +213,16 @@ fun MysteryScratchDialog(
     isBusy: Boolean,
     onClaimScratch: (Long) -> Unit,
     onFeedback: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    isVip: Boolean = false
 ) {
     val context = LocalContext.current
     val nowMs = System.currentTimeMillis()
-    val canScratch = dailyBonusState?.canScratchNow(nowMs) ?: true
-    val mysteryPrize = remember { pickWeightedScratchPrize() }
+    val maxCards = dailyBonusState?.maxDailyScratches(isVip) ?: if (isVip) 2L else 1L
+    val remainingCards = dailyBonusState?.scratchesRemaining(isVip, nowMs) ?: maxCards
+    val canScratch = remainingCards > 0L
+    var roundKey by remember { mutableIntStateOf(0) }
+    val mysteryPrize = remember(roundKey) { pickWeightedScratchPrize() }
     val brushPoints = remember { mutableStateListOf<Offset>() }
     var cardSize by remember { mutableStateOf(IntSize.Zero) }
     var scratchedCells by remember { mutableStateOf(emptySet<Int>()) }
@@ -267,9 +275,9 @@ fun MysteryScratchDialog(
                         )
                         Text(
                             text = if (canScratch) {
-                                "Rub your finger across the gold card to reveal ₹1–₹10 bonus!"
+                                "Rub across the gold card ($remainingCards/$maxCards left today) to win ₹1–₹10!"
                             } else {
-                                "You already scratched today's card. Come back tomorrow!"
+                                "You already scratched all $maxCards/$maxCards card(s) today. Come back tomorrow!"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
@@ -427,7 +435,31 @@ fun MysteryScratchDialog(
                     }
                 }
 
-                if (canScratch && !isRevealed) {
+                if (isRevealed && canScratch && !isBusy) {
+                    Button(
+                        onClick = {
+                            brushPoints.clear()
+                            scratchedCells = emptySet()
+                            isRevealed = false
+                            claimedAmount = 0L
+                            roundKey++
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = CoinGold,
+                            contentColor = ArenaObsidian
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("scratch_vip_second_card_button")
+                    ) {
+                        Text(
+                            text = "👑 SCRATCH VIP CARD #2 ($remainingCards LEFT)",
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                } else if (canScratch && !isRevealed) {
                     Button(
                         onClick = { triggerRevealAndClaim() },
                         enabled = !isBusy,

@@ -57,9 +57,11 @@ import com.example.ads.UnityBannerAdSlot
 import com.example.data.model.AdRewardState
 import com.example.data.model.AppSettings
 import com.example.data.model.AppTask
+import com.example.data.model.BooyahPassClaim
 import com.example.data.model.DailyBonusState
 import com.example.data.model.TaskClaim
 import com.example.data.model.UserProfile
+import com.example.ui.components.BooyahVipPassCard
 import com.example.ui.components.DailyCheckInStreakCard
 import com.example.ui.components.EmptyArenaState
 import com.example.ui.components.InstallEarnTasksCard
@@ -92,6 +94,7 @@ fun EarnBonusSlotBannerCard(
     activeTasks: List<AppTask>,
     darkTheme: Boolean,
     onOpenEarnHub: () -> Unit,
+    isVip: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val hasWatchAds = settings.hasWatchAndEarnEnabled
@@ -124,7 +127,8 @@ fun EarnBonusSlotBannerCard(
         0L
     }
     val totalSpinsLeft = freeSpinsLeft + adSpinsLeft
-    val canScratch = dailyBonusState?.canScratchNow(nowMs) ?: true
+    val scratchesLeft = dailyBonusState?.scratchesRemaining(isVip, nowMs) ?: if (isVip) 2L else 1L
+    val canScratch = scratchesLeft > 0L
 
     val readyCount = (if (hasWatchAds && adsLeft > 0L) 1 else 0) +
         (if (canCheckIn) 1 else 0) +
@@ -282,7 +286,7 @@ fun EarnBonusSlotBannerCard(
                 }
                 EarnSlotMiniChip(
                     icon = Icons.Filled.ConfirmationNumber,
-                    label = if (canScratch) "Scratch 1" else "Scratch ✓",
+                    label = if (canScratch) "Scratch $scratchesLeft" else "Scratch ✓",
                     accent = CoinGold,
                     bgColor = chipBg,
                     borderColor = CoinGold.copy(alpha = 0.5f),
@@ -356,11 +360,14 @@ fun PlayerEarnHubScreen(
     dailyBonusState: DailyBonusState?,
     activeTasks: List<AppTask>,
     myTaskClaims: List<TaskClaim>,
+    myPassClaims: List<BooyahPassClaim> = emptyList(),
     isBusy: Boolean,
     onClaimWatchedAdReward: () -> Unit,
     onClaimDailyCheckIn: () -> Unit,
     onClaimSpinReward: (Long, Boolean) -> Unit,
     onClaimScratchReward: (Long) -> Unit = {},
+    onPurchaseVipPass: () -> Unit = {},
+    onClaimPassTier: (Long, String) -> Unit = { _, _ -> },
     onSubmitTaskClaim: (AppTask, String, () -> Unit) -> Unit,
     onBackToHome: () -> Unit,
     onOpenWallet: () -> Unit,
@@ -373,6 +380,7 @@ fun PlayerEarnHubScreen(
     BackHandler { onBackToHome() }
 
     val nowMs = System.currentTimeMillis()
+    val isVip = profile.isVipActive(nowMs)
     val adsWatchedToday = (adRewardState?.effectiveAdsWatchedToday(nowMs) ?: 0L)
         .coerceIn(0L, settings.dailyAdLimit.coerceAtLeast(1L))
     val adsRemaining = if (settings.hasWatchAndEarnEnabled) {
@@ -399,12 +407,13 @@ fun PlayerEarnHubScreen(
     }
     val totalSpinsLeft = freeSpinsLeft + adSpinsLeft
     val hasTasksSection = settings.tasksEnabled && (activeTasks.isNotEmpty() || settings.hasOfferwallConfigured)
-    val totalBonusEarnedHere = remember(adRewardState, dailyBonusState, myTaskClaims) {
+    val totalBonusEarnedHere = remember(adRewardState, dailyBonusState, myTaskClaims, myPassClaims) {
         (adRewardState?.totalAdEarnings ?: 0L) +
             (dailyBonusState?.totalStreakEarnings ?: 0L) +
             (dailyBonusState?.totalSpinEarnings ?: 0L) +
             (dailyBonusState?.totalScratchEarnings ?: 0L) +
-            myTaskClaims.filter { it.status == "Approved" }.sumOf { it.rewardBonus }
+            myTaskClaims.filter { it.status == "Approved" }.sumOf { it.rewardBonus } +
+            myPassClaims.sumOf { it.bonusAmount }
     }
     val hasAnyFeature = true
 
@@ -633,6 +642,23 @@ fun PlayerEarnHubScreen(
                 }
             }
 
+            if (settings.hasVipPassEnabled || isVip || myPassClaims.isNotEmpty()) {
+                item {
+                    BooyahVipPassCard(
+                        profile = profile,
+                        settings = settings,
+                        dailyBonusState = dailyBonusState,
+                        adRewardState = adRewardState,
+                        myPassClaims = myPassClaims,
+                        isBusy = isBusy,
+                        onPurchaseVipPass = onPurchaseVipPass,
+                        onClaimPassTier = onClaimPassTier,
+                        onOpenWallet = onOpenWallet,
+                        onFeedback = onCopyFeedback
+                    )
+                }
+            }
+
             if (settings.hasWatchAndEarnEnabled) {
                 item {
                     WatchAdEarnCard(
@@ -675,7 +701,8 @@ fun PlayerEarnHubScreen(
                     dailyBonusState = dailyBonusState,
                     isBusy = isBusy,
                     darkTheme = true,
-                    onOpenScratch = { showScratchDialog = true }
+                    onOpenScratch = { showScratchDialog = true },
+                    isVip = isVip
                 )
             }
 
@@ -726,7 +753,8 @@ fun PlayerEarnHubScreen(
             isBusy = isBusy,
             onClaimScratch = onClaimScratchReward,
             onFeedback = onCopyFeedback,
-            onDismiss = { showScratchDialog = false }
+            onDismiss = { showScratchDialog = false },
+            isVip = isVip
         )
     }
 }

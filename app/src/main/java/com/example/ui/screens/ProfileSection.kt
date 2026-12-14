@@ -223,6 +223,23 @@ fun ProfileSection(
                     color = ProfileVerifiedGreen,
                     fontWeight = FontWeight.Bold
                 )
+                if (profile.isVipActive()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Surface(
+                        color = CoinGold,
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, ArenaHeaderNavy),
+                        modifier = Modifier.testTag("profile_vip_badge")
+                    ) {
+                        Text(
+                            text = "👑 PRO VIP MEMBER • ${profile.vipDaysRemaining()}d left",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ArenaHeaderNavy,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                        )
+                    }
+                }
                 Spacer(modifier = Modifier.height(6.dp))
             }
         }
@@ -892,6 +909,17 @@ private fun MyStatisticsDialog(
                 StatRowTile("Total Prize Won", "₹$totalWon", EmeraldWin)
                 StatRowTile("Current Wallet Balance", "₹${profile.wallet}", EmeraldWin)
                 StatRowTile("Friends Referred", profile.referralCount.toString(), CoinGold)
+                if (profile.isVipActive() || profile.vipPassCount > 0L) {
+                    StatRowTile(
+                        label = "PRO VIP Battle Pass",
+                        value = if (profile.isVipActive()) {
+                            "ACTIVE (${profile.vipDaysRemaining()}d left)"
+                        } else {
+                            "Expired (${profile.vipPassCount} owned)"
+                        },
+                        valueColor = if (profile.isVipActive()) EmeraldWin else CoinGold
+                    )
+                }
             }
         },
         confirmButton = {
