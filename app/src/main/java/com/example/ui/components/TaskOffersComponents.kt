@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DownloadForOffline
 import androidx.compose.material.icons.filled.HourglassTop
@@ -43,11 +42,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.data.model.AppSettings
 import com.example.data.model.AppTask
 import com.example.data.model.TaskClaim
@@ -81,17 +78,12 @@ fun InstallEarnTasksCard(
     darkTheme: Boolean,
     onSubmitClaim: (AppTask, String, () -> Unit) -> Unit,
     onFeedback: (String) -> Unit,
-    onPurchaseOfferPass: () -> Unit = {},
-    onOpenWallet: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val hasOfferwall = settings.hasOfferwallConfigured
     if (!settings.tasksEnabled || (activeTasks.isEmpty() && !hasOfferwall)) return
 
     val context = LocalContext.current
-    val nowMs = System.currentTimeMillis()
-    val hasOfferPass = profile.hasOfferPassActive(nowMs)
-    val offerDaysLeft = profile.offerPassDaysRemaining(nowMs)
     val claimsByTaskId = remember(myClaims) { myClaims.associateBy { it.taskId } }
     val totalTaskBonusEarned = remember(myClaims) {
         myClaims.filter { it.status == "Approved" }.sumOf { it.rewardBonus }
@@ -170,113 +162,6 @@ fun InstallEarnTasksCard(
                 }
             }
 
-            if (settings.hasOfferPassEnabled || hasOfferPass) {
-                val passAccent = if (hasOfferPass) EmeraldWin else CoinGold
-                Surface(
-                    color = passAccent.copy(alpha = if (darkTheme) 0.14f else 0.12f),
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.2.dp, passAccent.copy(alpha = 0.7f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("offer_pass_banner_card")
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Bolt,
-                                    contentDescription = stringResource(R.string.offer_pass_title),
-                                    tint = passAccent,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Column {
-                                    Text(
-                                        text = stringResource(R.string.offer_pass_title),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = titleColor,
-                                        fontWeight = FontWeight.ExtraBold
-                                    )
-                                    Text(
-                                        text = if (hasOfferPass) {
-                                            "Every Partner App Offer below pays DOUBLE (2X) Bonus!"
-                                        } else {
-                                            "Pay ₹${settings.offerPassPrice} for ${settings.offerPassDays} Days • Double (2X) Rewards on Every App Offer"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = mutedColor
-                                    )
-                                }
-                            }
-                            if (hasOfferPass) {
-                                Surface(
-                                    color = EmeraldWin.copy(alpha = 0.22f),
-                                    shape = RoundedCornerShape(6.dp)
-                                ) {
-                                    Text(
-                                        text = "${stringResource(R.string.offer_pass_active_badge)} • ${offerDaysLeft}d",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = EmeraldWin,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                }
-                            } else {
-                                Surface(
-                                    color = CoinGold.copy(alpha = 0.2f),
-                                    shape = RoundedCornerShape(6.dp)
-                                ) {
-                                    Text(
-                                        text = "2X • ₹${settings.offerPassPrice}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = CoinGold,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
-                        }
-                        if (!hasOfferPass && settings.hasOfferPassEnabled) {
-                            val canAfford = profile.wallet >= settings.offerPassPrice
-                            Button(
-                                onClick = if (canAfford) onPurchaseOfferPass else onOpenWallet,
-                                enabled = !isBusy,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (canAfford) CoinGold else BlazeOrange,
-                                    contentColor = ArenaObsidian
-                                ),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .testTag("activate_offer_pass_button")
-                            ) {
-                                Text(
-                                    text = if (canAfford) {
-                                        "Activate 2X Offer Pass • ₹${settings.offerPassPrice} (${settings.offerPassDays}d)"
-                                    } else {
-                                        "Add ₹${settings.offerPassPrice - profile.wallet} in Wallet"
-                                    },
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
             if (hasOfferwall) {
                 Button(
                     onClick = {
@@ -312,12 +197,6 @@ fun InstallEarnTasksCard(
 
             activeTasks.forEach { task ->
                 val claim = claimsByTaskId[task.id]
-                val effectiveReward = if (claim != null && claim.rewardBonus > 0L) {
-                    claim.rewardBonus
-                } else {
-                    profile.effectiveTaskReward(task.rewardBonus, nowMs)
-                }
-                val isBoosted2x = effectiveReward > task.rewardBonus
                 val itemBorder = when (claim?.status) {
                     "Approved" -> EmeraldWin.copy(alpha = 0.55f)
                     "Pending" -> AmberPending.copy(alpha = 0.55f)
@@ -373,17 +252,13 @@ fun InstallEarnTasksCard(
                                 )
                             }
                             Surface(
-                                color = (if (isBoosted2x) CoinGold else EmeraldWin).copy(alpha = 0.16f),
+                                color = EmeraldWin.copy(alpha = 0.16f),
                                 shape = RoundedCornerShape(6.dp)
                             ) {
                                 Text(
-                                    text = if (isBoosted2x) {
-                                        "+₹$effectiveReward (2X)"
-                                    } else {
-                                        "+₹$effectiveReward Bonus"
-                                    },
+                                    text = "+₹${task.rewardBonus} Bonus",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = if (isBoosted2x) CoinGold else EmeraldWin,
+                                    color = EmeraldWin,
                                     fontWeight = FontWeight.ExtraBold,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                 )
@@ -517,7 +392,7 @@ fun InstallEarnTasksCard(
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = if (claim?.status == "Rejected") "Retry Proof" else "2. Claim ₹$effectiveReward",
+                                            text = if (claim?.status == "Rejected") "Retry Proof" else "2. Claim ₹${task.rewardBonus}",
                                             fontWeight = FontWeight.ExtraBold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -534,14 +409,9 @@ fun InstallEarnTasksCard(
 
     val activeDialogTask = submittingTask
     if (activeDialogTask != null) {
-        val existingClaim = claimsByTaskId[activeDialogTask.id]
-        val existingProof = existingClaim?.proofText.orEmpty()
-        val dialogReward = existingClaim?.rewardBonus?.takeIf { it > 0L }
-            ?: profile.effectiveTaskReward(activeDialogTask.rewardBonus, nowMs)
+        val existingProof = claimsByTaskId[activeDialogTask.id]?.proofText.orEmpty()
         TaskProofSubmitDialog(
             task = activeDialogTask,
-            effectiveReward = dialogReward,
-            isBoosted2x = dialogReward > activeDialogTask.rewardBonus,
             initialProof = existingProof,
             isBusy = isBusy,
             onDismiss = { submittingTask = null },
@@ -557,8 +427,6 @@ fun InstallEarnTasksCard(
 @Composable
 private fun TaskProofSubmitDialog(
     task: AppTask,
-    effectiveReward: Long,
-    isBoosted2x: Boolean,
     initialProof: String,
     isBusy: Boolean,
     onDismiss: () -> Unit,
@@ -597,9 +465,8 @@ private fun TaskProofSubmitDialog(
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    val boostTag = if (isBoosted2x) " (2X Offer Pass Boost!)" else ""
                     Text(
-                        text = "Reward: ₹$effectiveReward Bonus$boostTag (usable for Tournaments & Matches after Admin verification)",
+                        text = "Reward: ₹${task.rewardBonus} Bonus (usable for Tournaments & Matches after Admin verification)",
                         style = MaterialTheme.typography.labelSmall,
                         color = EmeraldWin,
                         fontWeight = FontWeight.SemiBold,

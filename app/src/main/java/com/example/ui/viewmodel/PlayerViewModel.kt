@@ -184,8 +184,13 @@ class PlayerViewModel(
             try {
                 val result = repository.applyReferralCodeAtomic(profile, rawCode)
                 result.fold(
-                    onSuccess = { bonus ->
-                        _events.tryEmit("Referral applied! ₹$bonus added to your wallet & your friend's wallet.")
+                    onSuccess = { (selfBonus, referrerBonus) ->
+                        val msg = if (referrerBonus > selfBonus) {
+                            "Referral applied! ₹$selfBonus added to your wallet & ₹$referrerBonus to your friend (2X Refer Pass)!"
+                        } else {
+                            "Referral applied! ₹$selfBonus added to your wallet & your friend's wallet."
+                        }
+                        _events.tryEmit(msg)
                         onSuccess()
                     },
                     onFailure = { err ->
@@ -303,44 +308,28 @@ class PlayerViewModel(
         }
     }
 
-    fun purchaseVipPass(profile: UserProfile, onSuccess: () -> Unit = {}) {
-        if (_isBusy.value) return
-        viewModelScope.launch {
-            _isBusy.value = true
-            try {
-                val result = repository.purchaseVipPassAtomic(profile)
-                result.fold(
-                    onSuccess = {
-                        _events.tryEmit("👑 PRO VIP Battle Pass Activated! Enjoy 50% OFF withdrawal fees, 2x daily scratch & PRO Booyah Pass rewards!")
-                        onSuccess()
-                    },
-                    onFailure = { err ->
-                        _events.tryEmit(err.localizedMessage ?: "Could not activate PRO VIP Pass right now.")
-                    }
-                )
-            } finally {
-                _isBusy.value = false
-            }
+    fun submitPassUpiPayment(
+        profile: UserProfile,
+        purpose: String,
+        utr: String,
+        onSuccess: () -> Unit = {}
+    ) {
+        val passLabel = if (purpose == com.example.data.model.DEPOSIT_PURPOSE_VIP_PASS) {
+            "PRO VIP Battle Pass"
+        } else {
+            "2X Refer Pass"
         }
-    }
-
-    fun purchaseOfferPass(profile: UserProfile, onSuccess: () -> Unit = {}) {
-        if (_isBusy.value) return
-        viewModelScope.launch {
-            _isBusy.value = true
-            try {
-                val result = repository.purchaseOfferPassAtomic(profile)
-                result.fold(
-                    onSuccess = {
-                        _events.tryEmit("⚡ App-Offer 2X Pass Activated! Earn 2X Bonus on every Partner App Offer!")
-                        onSuccess()
-                    },
-                    onFailure = { err ->
-                        _events.tryEmit(err.localizedMessage ?: "Could not activate App-Offer 2X Pass right now.")
+        runAction("UPI payment submitted for $passLabel! It will activate right after Admin verifies your UPI.") {
+            repository.submitPassUpiDepositRequest(profile, purpose, utr).map { depositId ->
+                onSuccess()
+                viewModelScope.launch {
+                    val idToken = runCatching {
+                        Firebase.auth.currentUser?.getIdToken(false)?.await()?.token
+                    }.getOrNull()
+                    if (!idToken.isNullOrBlank()) {
+                        AdminPushNotifier.notifyNewDeposit(idToken, depositId)
                     }
-                )
-            } finally {
-                _isBusy.value = false
+                }
             }
         }
     }
@@ -372,8 +361,7 @@ class PlayerViewModel(
         proofText: String,
         onSuccess: () -> Unit = {}
     ) {
-        val effectiveReward = profile.effectiveTaskReward(task.rewardBonus)
-        runAction("Proof submitted for ${task.title}! Admin will verify & credit ₹$effectiveReward Bonus.") {
+        runAction("Proof submitted for ${task.title}! Admin will verify & credit ₹${task.rewardBonus} Bonus.") {
             repository.submitTaskClaimAtomic(task, profile, proofText).also {
                 if (it.isSuccess) onSuccess()
             }

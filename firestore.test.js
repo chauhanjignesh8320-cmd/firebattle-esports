@@ -3219,7 +3219,7 @@ test("Squad Referral Milestones: enforces referralCount, fixed tier bonus & prev
   await assertSucceeds(aliceDb.collection("referralMilestones").where("userId", "==", ALICE_UID).get());
 });
 
-test("PRO VIP Pass: admin config bounds, atomic purchase, winningBalance clamp & double-buy guard", async () => {
+test("PRO VIP Pass: admin config bounds, wallet-buy blocked, UPI deposit & admin activation, double-buy guard", async () => {
   const adminDb = adminContext().firestore();
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
@@ -3279,102 +3279,137 @@ test("PRO VIP Pass: admin config bounds, atomic purchase, winningBalance clamp &
   const buyTime = pastDate(3000);
   const expTime = new Date(buyTime.getTime() + 30 * 24 * 60 * 60 * 1000);
 
-  // Alice cannot buy VIP pass with tampered price (₹10)
+  // Player CANNOT self-purchase VIP pass using wallet balance anymore
   {
-    const badBatch = aliceDb.batch();
-    badBatch.set(aliceDb.collection("vipPasses").doc("vip_bad_1"), {
+    const walletBuyBatch = aliceDb.batch();
+    walletBuyBatch.set(aliceDb.collection("vipPasses").doc("vip_wallet_blocked"), {
       userId: ALICE_UID,
       ign: "AliceFF",
-      pricePaid: 10,
-      durationDays: 30,
-      purchasedAt: buyTime,
-      expiresAt: expTime,
-    });
-    badBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
-      wallet: 50,
-      winningBalance: 40,
-      vipExpiresAt: expTime,
-      vipPassCount: 1,
-      vipTotalSpent: 10,
-      lastVipPassId: "vip_bad_1",
-      updatedAt: buyTime,
-    });
-    await assertFails(badBatch.commit());
-  }
-
-  // Bob with ₹20 cannot buy ₹49 VIP pass
-  {
-    const poorBatch = bobDb.batch();
-    poorBatch.set(bobDb.collection("vipPasses").doc("vip_bob_1"), {
-      userId: BOB_UID,
-      ign: "BobFF",
       pricePaid: 49,
       durationDays: 30,
       purchasedAt: buyTime,
       expiresAt: expTime,
     });
-    poorBatch.update(bobDb.collection("users").doc(BOB_UID), {
-      wallet: -29,
-      winningBalance: 0,
+    walletBuyBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
+      wallet: 11,
+      winningBalance: 11,
       vipExpiresAt: expTime,
       vipPassCount: 1,
       vipTotalSpent: 49,
-      lastVipPassId: "vip_bob_1",
+      lastVipPassId: "vip_wallet_blocked",
       updatedAt: buyTime,
     });
-    await assertFails(poorBatch.commit());
+    await assertFails(walletBuyBatch.commit());
   }
 
-  // Valid VIP purchase by Alice (wallet 60 -> 11, winningBalance 40 -> 11 clamped!)
+  // Player CANNOT submit VIP_PASS UPI request with wrong amount (₹10 instead of ₹49)
+  await assertFails(
+    aliceDb.collection("deposits").doc("dep_vip_bad_amt").set({
+      userId: ALICE_UID,
+      phone: "9876543210",
+      ign: "AliceFF",
+      amount: 10,
+      utr: "UPIVIP123456",
+      purpose: "VIP_PASS",
+      status: "Pending",
+      createdAt: buyTime,
+      updatedAt: buyTime,
+    })
+  );
+
+  // Alice submits valid ₹49 VIP_PASS UPI payment request
+  await assertSucceeds(
+    aliceDb.collection("deposits").doc("dep_vip_alice_1").set({
+      userId: ALICE_UID,
+      phone: "9876543210",
+      ign: "AliceFF",
+      amount: 49,
+      utr: "UPIVIP998877",
+      purpose: "VIP_PASS",
+      status: "Pending",
+      createdAt: buyTime,
+      updatedAt: buyTime,
+    })
+  );
+
+  // Admin CANNOT attach wallet bonusAmount (> 0) to a VIP_PASS deposit
+  await assertFails(
+    adminDb.collection("deposits").doc("dep_vip_alice_1").update({
+      status: "Approved",
+      bonusAmount: 5,
+      updatedAt: buyTime,
+    })
+  );
+
+  // Admin CANNOT alter wallet when activating VIP Pass
   {
-    const okBatch = aliceDb.batch();
-    okBatch.set(aliceDb.collection("vipPasses").doc("vip_alice_1"), {
+    const badAdminWalletTouch = adminDb.batch();
+    badAdminWalletTouch.update(adminDb.collection("deposits").doc("dep_vip_alice_1"), {
+      status: "Approved",
+      bonusAmount: 0,
+      updatedAt: buyTime,
+    });
+    badAdminWalletTouch.set(adminDb.collection("vipPasses").doc("vip_alice_bad_wallet"), {
       userId: ALICE_UID,
       ign: "AliceFF",
       pricePaid: 49,
       durationDays: 30,
+      depositId: "dep_vip_alice_1",
       purchasedAt: buyTime,
       expiresAt: expTime,
     });
-    okBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
-      wallet: 11,
-      winningBalance: 11,
+    badAdminWalletTouch.update(adminDb.collection("users").doc(ALICE_UID), {
+      wallet: 109,
+      vipExpiresAt: expTime,
+      vipPassCount: 1,
+      vipTotalSpent: 49,
+      lastVipPassId: "vip_alice_bad_wallet",
+      updatedAt: buyTime,
+    });
+    await assertFails(badAdminWalletTouch.commit());
+  }
+
+  // Admin verifies UPI and atomically activates Alice's PRO VIP Pass (wallet stays 60, winningBalance stays 40)
+  {
+    const okAdminBatch = adminDb.batch();
+    okAdminBatch.update(adminDb.collection("deposits").doc("dep_vip_alice_1"), {
+      status: "Approved",
+      bonusAmount: 0,
+      updatedAt: buyTime,
+    });
+    okAdminBatch.set(adminDb.collection("vipPasses").doc("vip_alice_1"), {
+      userId: ALICE_UID,
+      ign: "AliceFF",
+      pricePaid: 49,
+      durationDays: 30,
+      depositId: "dep_vip_alice_1",
+      purchasedAt: buyTime,
+      expiresAt: expTime,
+    });
+    okAdminBatch.update(adminDb.collection("users").doc(ALICE_UID), {
       vipExpiresAt: expTime,
       vipPassCount: 1,
       vipTotalSpent: 49,
       lastVipPassId: "vip_alice_1",
       updatedAt: buyTime,
     });
-    await assertSucceeds(okBatch.commit());
+    await assertSucceeds(okAdminBatch.commit());
   }
 
-  // Active VIP cannot stack-buy a second pass while still active
-  await testEnv.withSecurityRulesDisabled(async (ctx) => {
-    await ctx.firestore().collection("users").doc(ALICE_UID).update({ wallet: 100 });
-  });
-  {
-    const t2 = pastDate(1000);
-    const exp2 = new Date(t2.getTime() + 30 * 24 * 60 * 60 * 1000);
-    const dupVip = aliceDb.batch();
-    dupVip.set(aliceDb.collection("vipPasses").doc("vip_alice_2"), {
+  // Active VIP player CANNOT submit a second VIP_PASS UPI order while active
+  await assertFails(
+    aliceDb.collection("deposits").doc("dep_vip_alice_dup").set({
       userId: ALICE_UID,
+      phone: "9876543210",
       ign: "AliceFF",
-      pricePaid: 49,
-      durationDays: 30,
-      purchasedAt: t2,
-      expiresAt: exp2,
-    });
-    dupVip.update(aliceDb.collection("users").doc(ALICE_UID), {
-      wallet: 51,
-      winningBalance: 11,
-      vipExpiresAt: exp2,
-      vipPassCount: 2,
-      vipTotalSpent: 98,
-      lastVipPassId: "vip_alice_2",
-      updatedAt: t2,
-    });
-    await assertFails(dupVip.commit());
-  }
+      amount: 49,
+      utr: "UPIVIP222222",
+      purpose: "VIP_PASS",
+      status: "Pending",
+      createdAt: pastDate(1000),
+      updatedAt: pastDate(1000),
+    })
+  );
 
   // Cross-user privacy: Bob cannot read Alice's VIP pass receipt; Admin can list all
   await assertFails(bobDb.collection("vipPasses").doc("vip_alice_1").get());
@@ -3382,8 +3417,7 @@ test("PRO VIP Pass: admin config bounds, atomic purchase, winningBalance clamp &
   await assertSucceeds(aliceDb.collection("vipPasses").where("userId", "==", ALICE_UID).get());
   await assertSucceeds(adminDb.collection("vipPasses").get());
 
-  // Legacy profile (has lastPassClaimId, missing VIP fields) & legacy settings (no vipPassPrice)
-  // plus +6h client clock skew on expiresAt MUST succeed, while +48h duration spoof MUST fail
+  // Legacy settings (default vipPassPrice 49, vipPassDays 30) & +6h clock skew on expiresAt succeed while +48h spoof fails
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
     await db.collection("settings").doc("app").set({
@@ -3407,20 +3441,38 @@ test("PRO VIP Pass: admin config bounds, atomic purchase, winningBalance clamp &
   });
 
   const skewBuyTime = pastDate(1000);
+  await assertSucceeds(
+    bobDb.collection("deposits").doc("dep_vip_bob_1").set({
+      userId: BOB_UID,
+      phone: "9876543211",
+      ign: "BobLegacy",
+      amount: 49,
+      utr: "UPIBOB494949",
+      purpose: "VIP_PASS",
+      status: "Pending",
+      createdAt: skewBuyTime,
+      updatedAt: skewBuyTime,
+    })
+  );
+
   const badSpoofExp = new Date(skewBuyTime.getTime() + (30 * 24 + 48) * 60 * 60 * 1000);
   {
-    const spoofBatch = bobDb.batch();
-    spoofBatch.set(bobDb.collection("vipPasses").doc("vip_bob_spoof"), {
+    const spoofBatch = adminDb.batch();
+    spoofBatch.update(adminDb.collection("deposits").doc("dep_vip_bob_1"), {
+      status: "Approved",
+      bonusAmount: 0,
+      updatedAt: skewBuyTime,
+    });
+    spoofBatch.set(adminDb.collection("vipPasses").doc("vip_bob_spoof"), {
       userId: BOB_UID,
       ign: "BobLegacy",
       pricePaid: 49,
       durationDays: 30,
+      depositId: "dep_vip_bob_1",
       purchasedAt: skewBuyTime,
       expiresAt: badSpoofExp,
     });
-    spoofBatch.update(bobDb.collection("users").doc(BOB_UID), {
-      wallet: 257,
-      winningBalance: 0,
+    spoofBatch.update(adminDb.collection("users").doc(BOB_UID), {
       vipExpiresAt: badSpoofExp,
       vipPassCount: 1,
       vipTotalSpent: 49,
@@ -3432,18 +3484,22 @@ test("PRO VIP Pass: admin config bounds, atomic purchase, winningBalance clamp &
 
   const skewedOkExp = new Date(skewBuyTime.getTime() + (30 * 24 + 6) * 60 * 60 * 1000);
   {
-    const okLegacyBatch = bobDb.batch();
-    okLegacyBatch.set(bobDb.collection("vipPasses").doc("vip_bob_legacy"), {
+    const okLegacyBatch = adminDb.batch();
+    okLegacyBatch.update(adminDb.collection("deposits").doc("dep_vip_bob_1"), {
+      status: "Approved",
+      bonusAmount: 0,
+      updatedAt: skewBuyTime,
+    });
+    okLegacyBatch.set(adminDb.collection("vipPasses").doc("vip_bob_legacy"), {
       userId: BOB_UID,
       ign: "BobLegacy",
       pricePaid: 49,
       durationDays: 30,
+      depositId: "dep_vip_bob_1",
       purchasedAt: skewBuyTime,
       expiresAt: skewedOkExp,
     });
-    okLegacyBatch.update(bobDb.collection("users").doc(BOB_UID), {
-      wallet: 257,
-      winningBalance: 0,
+    okLegacyBatch.update(adminDb.collection("users").doc(BOB_UID), {
       vipExpiresAt: skewedOkExp,
       vipPassCount: 1,
       vipTotalSpent: 49,
@@ -3798,36 +3854,38 @@ test("Booyah Pass: computes verified XP, unlocks Free & PRO tiers, and blocks ch
   }
 });
 
-test("App-Offer 2X Pass: admin config bounds, atomic wallet purchase, double-buy block & 2X taskClaims", async () => {
+test("2X Refer Pass: admin config bounds, wallet-buy blocked, UPI deposit & admin activation, double-buy block & 2X referrer bonus", async () => {
   const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
     email: ADMIN_EMAIL,
     email_verified: true,
   }).firestore();
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const charlieDb = testEnv.authenticatedContext("charlie_uid").firestore();
 
-  // Admin can configure App-Offer 2X Pass settings within bounds (19..499, 7..90)
+  // Admin can configure 2X Refer Pass settings within bounds (19..499, 7..90)
   await assertSucceeds(adminDb.collection("settings").doc("app").set({
     upiId: "owner@upi",
     upiName: "Firebattle",
     adminPhone: "9876543210",
-    offerPassEnabled: true,
-    offerPassPrice: 29,
-    offerPassDays: 30,
+    referralBonus: 15,
+    referPassEnabled: true,
+    referPassPrice: 29,
+    referPassDays: 30,
     updatedAt: pastDate(10000),
   }));
 
   // Invalid price (< 19 or > 499) and invalid days (< 7) MUST fail
   await assertFails(adminDb.collection("settings").doc("app").update({
-    offerPassPrice: 10,
+    referPassPrice: 10,
     updatedAt: pastDate(5000),
   }));
   await assertFails(adminDb.collection("settings").doc("app").update({
-    offerPassPrice: 500,
+    referPassPrice: 500,
     updatedAt: pastDate(5000),
   }));
   await assertFails(adminDb.collection("settings").doc("app").update({
-    offerPassDays: 3,
+    referPassDays: 3,
     updatedAt: pastDate(5000),
   }));
 
@@ -3836,208 +3894,277 @@ test("App-Offer 2X Pass: admin config bounds, atomic wallet purchase, double-buy
     await db.collection("users").doc(ALICE_UID).set({
       userId: ALICE_UID,
       email: "alice@example.com",
-      ign: "AliceOffer",
+      ign: "AliceRefer",
       gameUid: "111222",
       phone: "9876543210",
       wallet: 100,
       winningBalance: 85,
+      referralCode: "FBALICE2X",
+      referralCount: 0,
+      referralEarnings: 0,
       createdAt: pastDate(60000),
       updatedAt: pastDate(60000),
+    });
+    await db.collection("referralCodes").doc("FBALICE2X").set({
+      code: "FBALICE2X",
+      userId: ALICE_UID,
+      ign: "AliceRefer",
+      createdAt: pastDate(60000),
     });
     await db.collection("users").doc(BOB_UID).set({
       userId: BOB_UID,
       email: "bob@example.com",
-      ign: "BobReg",
+      ign: "BobJoiner",
       gameUid: "333444",
       phone: "9876543211",
-      wallet: 100,
+      wallet: 10,
       winningBalance: 0,
+      referralCode: "FBBOB1X",
+      referralCount: 0,
+      referralEarnings: 0,
       createdAt: pastDate(60000),
       updatedAt: pastDate(60000),
     });
-    await db.collection("appTasks").doc("task_partner_1").set({
-      title: "Partner App One",
-      description: "Install and register",
-      actionUrl: "https://example.com/offer",
-      rewardBonus: 50,
-      active: true,
-      approvedCount: 0,
-      createdBy: ADMIN_UID,
+    await db.collection("referralCodes").doc("FBBOB1X").set({
+      code: "FBBOB1X",
+      userId: BOB_UID,
+      ign: "BobJoiner",
+      createdAt: pastDate(60000),
+    });
+    await db.collection("users").doc("charlie_uid").set({
+      userId: "charlie_uid",
+      email: "charlie@example.com",
+      ign: "CharlieNew",
+      gameUid: "555666",
+      phone: "9876543212",
+      wallet: 0,
+      winningBalance: 0,
+      referralCount: 0,
+      referralEarnings: 0,
       createdAt: pastDate(60000),
       updatedAt: pastDate(60000),
     });
   });
 
-  // Non-pass Bob tries to claim 2X reward (100 instead of 50) -> MUST fail
+  // Without 2X Refer Pass, Bob cannot receive 2X referrer bonus (30) when Charlie applies Bob's code
   {
     const t = pastDate(5000);
-    await assertFails(bobDb.collection("taskClaims").doc(`task_partner_1_${BOB_UID}`).set({
-      taskId: "task_partner_1",
-      userId: BOB_UID,
-      ign: "BobReg",
-      phone: "9876543211",
-      taskTitle: "Partner App One",
-      rewardBonus: 100,
-      proofText: "9876543211",
-      status: "Pending",
-      adminNote: "",
+    const cheat = charlieDb.batch();
+    cheat.set(charlieDb.collection("referrals").doc("charlie_uid"), {
+      referredUid: "charlie_uid",
+      referredIgn: "CharlieNew",
+      referrerUid: BOB_UID,
+      referrerCode: "FBBOB1X",
+      bonusAmount: 15,
+      referrerBonus: 30,
       createdAt: t,
+    });
+    cheat.update(charlieDb.collection("users").doc(BOB_UID), {
+      wallet: 40,
+      referralCount: 1,
+      referralEarnings: 30,
       updatedAt: t,
-    }));
+    });
+    cheat.update(charlieDb.collection("users").doc("charlie_uid"), {
+      wallet: 15,
+      referredByUid: BOB_UID,
+      referredByCode: "FBBOB1X",
+      updatedAt: t,
+    });
+    await assertFails(cheat.commit());
   }
 
-  // Non-pass Bob claims regular 1X reward (50) -> MUST succeed
-  {
-    const t = pastDate(5000);
-    await assertSucceeds(bobDb.collection("taskClaims").doc(`task_partner_1_${BOB_UID}`).set({
-      taskId: "task_partner_1",
-      userId: BOB_UID,
-      ign: "BobReg",
-      phone: "9876543211",
-      taskTitle: "Partner App One",
-      rewardBonus: 50,
-      proofText: "9876543211",
-      status: "Pending",
-      adminNote: "",
-      createdAt: t,
-      updatedAt: t,
-    }));
-  }
-
-  // Alice purchases App-Offer 2X Pass for ₹29 (wallet 100->71, winningBalance 85->71)
   const buyTime = pastDate(2000);
   const expTime = new Date(buyTime.getTime() + 30 * 24 * 60 * 60 * 1000);
+
+  // Player CANNOT buy 2X Refer Pass using wallet balance
   {
-    const batch = aliceDb.batch();
-    batch.set(aliceDb.collection("offerPasses").doc("offer_alice_1"), {
+    const walletBuy = aliceDb.batch();
+    walletBuy.set(aliceDb.collection("referPasses").doc("refer_wallet_blocked"), {
       userId: ALICE_UID,
-      ign: "AliceOffer",
+      ign: "AliceRefer",
       pricePaid: 29,
       durationDays: 30,
       purchasedAt: buyTime,
       expiresAt: expTime,
     });
-    batch.update(aliceDb.collection("users").doc(ALICE_UID), {
+    walletBuy.update(aliceDb.collection("users").doc(ALICE_UID), {
       wallet: 71,
       winningBalance: 71,
-      offerPassExpiresAt: expTime,
-      offerPassCount: 1,
-      offerPassTotalSpent: 29,
-      lastOfferPassId: "offer_alice_1",
+      referPassExpiresAt: expTime,
+      referPassCount: 1,
+      referPassTotalSpent: 29,
+      lastReferPassId: "refer_wallet_blocked",
       updatedAt: buyTime,
     });
-    await assertSucceeds(batch.commit());
+    await assertFails(walletBuy.commit());
   }
 
-  // Cross-user privacy: Bob cannot read Alice's offer pass; Admin can list all
-  await assertFails(bobDb.collection("offerPasses").doc("offer_alice_1").get());
-  await assertFails(bobDb.collection("offerPasses").get());
-  await assertSucceeds(aliceDb.collection("offerPasses").where("userId", "==", ALICE_UID).get());
-  await assertSucceeds(adminDb.collection("offerPasses").get());
-
-  // Double-buy while Offer Pass is active MUST fail
-  {
-    const t2 = pastDate(1000);
-    const exp2 = new Date(t2.getTime() + 30 * 24 * 60 * 60 * 1000);
-    const dup = aliceDb.batch();
-    dup.set(aliceDb.collection("offerPasses").doc("offer_alice_2"), {
+  // Player CANNOT submit REFER_PASS UPI request with wrong price (₹5 instead of ₹29)
+  await assertFails(
+    aliceDb.collection("deposits").doc("dep_ref_bad_amt").set({
       userId: ALICE_UID,
-      ign: "AliceOffer",
+      phone: "9876543210",
+      ign: "AliceRefer",
+      amount: 5,
+      utr: "UPIREF112233",
+      purpose: "REFER_PASS",
+      status: "Pending",
+      createdAt: buyTime,
+      updatedAt: buyTime,
+    })
+  );
+
+  // Alice submits valid ₹29 REFER_PASS UPI payment request
+  await assertSucceeds(
+    aliceDb.collection("deposits").doc("dep_ref_alice_1").set({
+      userId: ALICE_UID,
+      phone: "9876543210",
+      ign: "AliceRefer",
+      amount: 29,
+      utr: "UPIREF292929",
+      purpose: "REFER_PASS",
+      status: "Pending",
+      createdAt: buyTime,
+      updatedAt: buyTime,
+    })
+  );
+
+  // Admin verifies UPI and atomically activates 2X Refer Pass for Alice (wallet remains 100!)
+  {
+    const adminActivate = adminDb.batch();
+    adminActivate.update(adminDb.collection("deposits").doc("dep_ref_alice_1"), {
+      status: "Approved",
+      bonusAmount: 0,
+      updatedAt: buyTime,
+    });
+    adminActivate.set(adminDb.collection("referPasses").doc("refer_alice_1"), {
+      userId: ALICE_UID,
+      ign: "AliceRefer",
       pricePaid: 29,
       durationDays: 30,
-      purchasedAt: t2,
-      expiresAt: exp2,
+      depositId: "dep_ref_alice_1",
+      purchasedAt: buyTime,
+      expiresAt: expTime,
     });
-    dup.update(aliceDb.collection("users").doc(ALICE_UID), {
-      wallet: 42,
-      winningBalance: 42,
-      offerPassExpiresAt: exp2,
-      offerPassCount: 2,
-      offerPassTotalSpent: 58,
-      lastOfferPassId: "offer_alice_2",
-      updatedAt: t2,
+    adminActivate.update(adminDb.collection("users").doc(ALICE_UID), {
+      referPassExpiresAt: expTime,
+      referPassCount: 1,
+      referPassTotalSpent: 29,
+      lastReferPassId: "refer_alice_1",
+      updatedAt: buyTime,
     });
-    await assertFails(dup.commit());
+    await assertSucceeds(adminActivate.commit());
   }
 
-  // Active Offer Pass Alice cannot submit 1X reward (50); MUST submit 2X reward (100)
+  // Cross-user privacy: Bob cannot read Alice's refer pass; Admin can list all
+  await assertFails(bobDb.collection("referPasses").doc("refer_alice_1").get());
+  await assertFails(bobDb.collection("referPasses").get());
+  await assertSucceeds(aliceDb.collection("referPasses").where("userId", "==", ALICE_UID).get());
+  await assertSucceeds(adminDb.collection("referPasses").get());
+
+  // Double-buy while 2X Refer Pass is active MUST fail (both UPI order & Admin activation)
+  await assertFails(
+    aliceDb.collection("deposits").doc("dep_ref_alice_dup").set({
+      userId: ALICE_UID,
+      phone: "9876543210",
+      ign: "AliceRefer",
+      amount: 29,
+      utr: "UPIREF999999",
+      purpose: "REFER_PASS",
+      status: "Pending",
+      createdAt: pastDate(1000),
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  // Bob applies active 2X Refer Pass Alice's code: Bob gets 1X (15) and Alice MUST get 2X (30)
+  // Note: Alice's wallet is still 100 -> 100 + 30 = 130!
   {
     const t = pastDate(1000);
-    await assertFails(aliceDb.collection("taskClaims").doc(`task_partner_1_${ALICE_UID}`).set({
-      taskId: "task_partner_1",
-      userId: ALICE_UID,
-      ign: "AliceOffer",
-      phone: "9876543210",
-      taskTitle: "Partner App One",
-      rewardBonus: 50,
-      proofText: "alice_reg_99",
-      status: "Pending",
-      adminNote: "",
+    const batch1x = bobDb.batch();
+    batch1x.set(bobDb.collection("referrals").doc(BOB_UID), {
+      referredUid: BOB_UID,
+      referredIgn: "BobJoiner",
+      referrerUid: ALICE_UID,
+      referrerCode: "FBALICE2X",
+      bonusAmount: 15,
+      referrerBonus: 15,
       createdAt: t,
+    });
+    batch1x.update(bobDb.collection("users").doc(ALICE_UID), {
+      wallet: 115,
+      referralCount: 1,
+      referralEarnings: 15,
       updatedAt: t,
-    }));
-    await assertSucceeds(aliceDb.collection("taskClaims").doc(`task_partner_1_${ALICE_UID}`).set({
-      taskId: "task_partner_1",
-      userId: ALICE_UID,
-      ign: "AliceOffer",
-      phone: "9876543210",
-      taskTitle: "Partner App One",
-      rewardBonus: 100,
-      proofText: "alice_reg_99",
-      status: "Pending",
-      adminNote: "",
+    });
+    batch1x.update(bobDb.collection("users").doc(BOB_UID), {
+      wallet: 25,
+      referredByUid: ALICE_UID,
+      referredByCode: "FBALICE2X",
+      updatedAt: t,
+    });
+    await assertFails(batch1x.commit());
+
+    const batch2x = bobDb.batch();
+    batch2x.set(bobDb.collection("referrals").doc(BOB_UID), {
+      referredUid: BOB_UID,
+      referredIgn: "BobJoiner",
+      referrerUid: ALICE_UID,
+      referrerCode: "FBALICE2X",
+      bonusAmount: 15,
+      referrerBonus: 30,
       createdAt: t,
+    });
+    batch2x.update(bobDb.collection("users").doc(ALICE_UID), {
+      wallet: 130,
+      referralCount: 1,
+      referralEarnings: 30,
       updatedAt: t,
-    }));
+    });
+    batch2x.update(bobDb.collection("users").doc(BOB_UID), {
+      wallet: 25,
+      referredByUid: ALICE_UID,
+      referredByCode: "FBALICE2X",
+      updatedAt: t,
+    });
+    await assertSucceeds(batch2x.commit());
   }
 
-  // Expired Offer Pass Bob gets regular 1X reward only
+  // Expired 2X Refer Pass Bob gets 1X only (15) when Charlie applies Bob's code
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
     await db.collection("users").doc(BOB_UID).update({
-      offerPassExpiresAt: pastDate(60000),
-    });
-    await db.collection("appTasks").doc("task_partner_2").set({
-      title: "Partner App Two",
-      description: "Install and verify",
-      actionUrl: "https://example.com/offer2",
-      rewardBonus: 40,
-      active: true,
-      approvedCount: 0,
-      createdBy: ADMIN_UID,
-      createdAt: pastDate(60000),
-      updatedAt: pastDate(60000),
+      referPassExpiresAt: pastDate(60000),
     });
   });
   {
     const t = pastDate(1000);
-    await assertFails(bobDb.collection("taskClaims").doc(`task_partner_2_${BOB_UID}`).set({
-      taskId: "task_partner_2",
-      userId: BOB_UID,
-      ign: "BobReg",
-      phone: "9876543211",
-      taskTitle: "Partner App Two",
-      rewardBonus: 80,
-      proofText: "bob_reg_2",
-      status: "Pending",
-      adminNote: "",
+    const batch1xBob = charlieDb.batch();
+    batch1xBob.set(charlieDb.collection("referrals").doc("charlie_uid"), {
+      referredUid: "charlie_uid",
+      referredIgn: "CharlieNew",
+      referrerUid: BOB_UID,
+      referrerCode: "FBBOB1X",
+      bonusAmount: 15,
+      referrerBonus: 15,
       createdAt: t,
+    });
+    batch1xBob.update(charlieDb.collection("users").doc(BOB_UID), {
+      wallet: 40,
+      referralCount: 1,
+      referralEarnings: 15,
       updatedAt: t,
-    }));
-    await assertSucceeds(bobDb.collection("taskClaims").doc(`task_partner_2_${BOB_UID}`).set({
-      taskId: "task_partner_2",
-      userId: BOB_UID,
-      ign: "BobReg",
-      phone: "9876543211",
-      taskTitle: "Partner App Two",
-      rewardBonus: 40,
-      proofText: "bob_reg_2",
-      status: "Pending",
-      adminNote: "",
-      createdAt: t,
+    });
+    batch1xBob.update(charlieDb.collection("users").doc("charlie_uid"), {
+      wallet: 15,
+      referredByUid: BOB_UID,
+      referredByCode: "FBBOB1X",
       updatedAt: t,
-    }));
+    });
+    await assertSucceeds(batch1xBob.commit());
   }
 });
+
 
 

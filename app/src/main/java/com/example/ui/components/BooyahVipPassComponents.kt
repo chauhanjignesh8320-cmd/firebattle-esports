@@ -15,23 +15,37 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccessTime
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.WorkspacePremium
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,6 +53,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -47,7 +62,10 @@ import com.example.data.model.AppSettings
 import com.example.data.model.BOOYAH_PASS_TIERS
 import com.example.data.model.BooyahPassClaim
 import com.example.data.model.BooyahPassTier
+import com.example.data.model.DEPOSIT_PURPOSE_REFER_PASS
+import com.example.data.model.DEPOSIT_PURPOSE_VIP_PASS
 import com.example.data.model.DailyBonusState
+import com.example.data.model.DepositRequest
 import com.example.data.model.UserProfile
 import com.example.data.model.computeBooyahPassXp
 import com.example.ui.theme.ArenaObsidian
@@ -60,6 +78,7 @@ import com.example.ui.theme.CoinGold
 import com.example.ui.theme.ContestPurple
 import com.example.ui.theme.EmeraldWin
 import com.example.ui.theme.EmeraldWinContainer
+import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
@@ -70,15 +89,17 @@ fun BooyahVipPassHomeBanner(
     dailyBonusState: DailyBonusState?,
     adRewardState: AdRewardState?,
     myPassClaims: List<BooyahPassClaim>,
+    pendingVipDeposit: DepositRequest? = null,
     isBusy: Boolean,
-    onPurchaseVipPass: () -> Unit,
+    onSubmitPassUpi: (purpose: String, utr: String, onSuccess: () -> Unit) -> Unit = { _, _, _ -> },
     onOpenEarnHub: () -> Unit,
-    onOpenWallet: () -> Unit,
+    onFeedback: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val nowMs = System.currentTimeMillis()
     val isVip = profile.isVipActive(nowMs)
     val vipDaysLeft = profile.vipDaysRemaining(nowMs)
+    var showVipUpiDialog by rememberSaveable { mutableStateOf(false) }
     val booyahXp = remember(profile.referralCount, dailyBonusState?.totalClaimCount, adRewardState?.totalAdsWatched) {
         computeBooyahPassXp(
             referralCount = profile.referralCount,
@@ -99,7 +120,6 @@ fun BooyahVipPassHomeBanner(
     val unlockedLevel = BOOYAH_PASS_TIERS.count { booyahXp >= it.requiredXp }
     val maxXp = BOOYAH_PASS_TIERS.last().requiredXp.coerceAtLeast(1L)
     val progress = (booyahXp.toFloat() / maxXp.toFloat()).coerceIn(0f, 1f)
-    val canAffordVip = profile.wallet >= settings.vipPassPrice
 
     Surface(
         color = ArenaSlateDark,
@@ -233,32 +253,59 @@ fun BooyahVipPassHomeBanner(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (!isVip && settings.hasVipPassEnabled) {
-                    Button(
-                        onClick = {
-                            if (canAffordVip) onPurchaseVipPass() else onOpenWallet()
-                        },
-                        enabled = !isBusy,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = CoinGold,
-                            contentColor = ArenaObsidian
-                        ),
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("home_unlock_vip_button")
-                    ) {
-                        Text(
-                            text = if (canAffordVip) {
-                                "Unlock VIP • ₹${settings.vipPassPrice}"
-                            } else {
-                                "Add Money • ₹${settings.vipPassPrice}"
-                            },
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    if (pendingVipDeposit != null) {
+                        Surface(
+                            color = BlazeOrangeContainer,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, CoinGold.copy(alpha = 0.7f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.AccessTime,
+                                    contentDescription = "Pending UPI verification",
+                                    tint = CoinGold,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "VIP Pending",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = CoinGold,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    } else {
+                        Button(
+                            onClick = { showVipUpiDialog = true },
+                            enabled = !isBusy,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = CoinGold,
+                                contentColor = ArenaObsidian
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("home_unlock_vip_button")
+                        ) {
+                            Text(
+                                text = "Pay ₹${settings.vipPassPrice} UPI",
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
 
@@ -291,6 +338,23 @@ fun BooyahVipPassHomeBanner(
             }
         }
     }
+
+    if (showVipUpiDialog) {
+        PassUpiPaymentDialog(
+            passTitle = "Unlock PRO VIP Battle Pass (${settings.vipPassDays} Days)",
+            passBenefits = "50% Off Withdrawal Fee • 2X Daily Scratch • PRO Booyah Track (+₹43)",
+            amount = settings.vipPassPrice,
+            settings = settings,
+            prefsKeyPrefix = "vip_pass",
+            transactionNotePrefix = "Firebattle VIP Pass",
+            isBusy = isBusy,
+            onSubmitUpiOrder = { utr, onSuccess ->
+                onSubmitPassUpi(DEPOSIT_PURPOSE_VIP_PASS, utr, onSuccess)
+            },
+            onFeedback = onFeedback,
+            onDismiss = { showVipUpiDialog = false }
+        )
+    }
 }
 
 @Composable
@@ -300,16 +364,17 @@ fun BooyahVipPassCard(
     dailyBonusState: DailyBonusState?,
     adRewardState: AdRewardState?,
     myPassClaims: List<BooyahPassClaim>,
+    pendingVipDeposit: DepositRequest? = null,
     isBusy: Boolean,
-    onPurchaseVipPass: () -> Unit,
+    onSubmitPassUpi: (purpose: String, utr: String, onSuccess: () -> Unit) -> Unit = { _, _, _ -> },
     onClaimPassTier: (Long, String) -> Unit,
-    onOpenWallet: () -> Unit,
     onFeedback: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val nowMs = System.currentTimeMillis()
     val isVip = profile.isVipActive(nowMs)
     val vipDaysLeft = profile.vipDaysRemaining(nowMs)
+    var showVipUpiDialog by rememberSaveable { mutableStateOf(false) }
     val booyahXp = remember(profile.referralCount, dailyBonusState?.totalClaimCount, adRewardState?.totalAdsWatched) {
         computeBooyahPassXp(
             referralCount = profile.referralCount,
@@ -322,7 +387,6 @@ fun BooyahVipPassCard(
     }
     val maxXp = BOOYAH_PASS_TIERS.last().requiredXp.coerceAtLeast(1L)
     val xpProgress = (booyahXp.toFloat() / maxXp.toFloat()).coerceIn(0f, 1f)
-    val canAffordVip = profile.wallet >= settings.vipPassPrice
     val proBonusTotal = BOOYAH_PASS_TIERS.sumOf { it.proBonus }
 
     Surface(
@@ -409,32 +473,63 @@ fun BooyahVipPassCard(
                     }
 
                     if (!isVip && settings.hasVipPassEnabled) {
-                        Button(
-                            onClick = {
-                                if (canAffordVip) onPurchaseVipPass() else onOpenWallet()
-                            },
-                            enabled = !isBusy,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = CoinGold,
-                                contentColor = ArenaObsidian
-                            ),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .testTag("earn_hub_unlock_vip_button")
-                        ) {
+                        if (pendingVipDeposit != null) {
+                            PendingPassVerificationBanner(
+                                passName = "PRO VIP Battle Pass",
+                                deposit = pendingVipDeposit
+                            )
+                        } else {
+                            Button(
+                                onClick = { showVipUpiDialog = true },
+                                enabled = !isBusy,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = CoinGold,
+                                    contentColor = ArenaObsidian
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("earn_hub_unlock_vip_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.QrCode2,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Pay ₹${settings.vipPassPrice} via UPI (PhonePe/GPay/Paytm)",
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                             Text(
-                                text = if (canAffordVip) {
-                                    "Activate PRO VIP Pass • ₹${settings.vipPassPrice} (${settings.vipPassDays}d)"
-                                } else {
-                                    "Add ₹${settings.vipPassPrice - profile.wallet} in Wallet to Unlock PRO VIP"
-                                },
-                                fontWeight = FontWeight.ExtraBold
+                                text = "Direct UPI payment required • Wallet balance cannot buy Passes",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary
                             )
                         }
                     }
                 }
+            }
+
+            if (showVipUpiDialog) {
+                PassUpiPaymentDialog(
+                    passTitle = "Unlock PRO VIP Battle Pass (${settings.vipPassDays} Days)",
+                    passBenefits = "50% Off Withdrawal Fee • 2X Daily Scratch • PRO Booyah Track (+₹$proBonusTotal)",
+                    amount = settings.vipPassPrice,
+                    settings = settings,
+                    prefsKeyPrefix = "vip_pass",
+                    transactionNotePrefix = "Firebattle VIP Pass",
+                    isBusy = isBusy,
+                    onSubmitUpiOrder = { utr, onSuccess ->
+                        onSubmitPassUpi(DEPOSIT_PURPOSE_VIP_PASS, utr, onSuccess)
+                    },
+                    onFeedback = onFeedback,
+                    onDismiss = { showVipUpiDialog = false }
+                )
             }
 
             // Booyah Pass XP Header
@@ -712,4 +807,357 @@ private fun BooyahTrackClaimButton(
             }
         }
     }
+}
+
+@Composable
+fun Refer2xPassCard(
+    profile: UserProfile,
+    settings: AppSettings,
+    pendingReferDeposit: DepositRequest? = null,
+    isBusy: Boolean,
+    onSubmitPassUpi: (purpose: String, utr: String, onSuccess: () -> Unit) -> Unit = { _, _, _ -> },
+    onFeedback: (String) -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val nowMs = System.currentTimeMillis()
+    val hasPass = profile.hasReferPassActive(nowMs)
+    if (!settings.hasReferPassEnabled && !hasPass) return
+
+    val daysLeft = profile.referPassDaysRemaining(nowMs)
+    val baseBonus = settings.referralBonus.coerceAtLeast(0L)
+    val boostedBonus = (baseBonus * 2L).coerceAtMost(2000L)
+    val accent = if (hasPass) EmeraldWin else CoinGold
+    var showReferUpiDialog by rememberSaveable { mutableStateOf(false) }
+
+    Surface(
+        color = ArenaSlateDark,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.5.dp, accent.copy(alpha = 0.8f)),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("refer_2x_pass_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        if (hasPass) {
+                            listOf(EmeraldWinContainer, ArenaSlateDark)
+                        } else {
+                            listOf(BlazeOrangeContainer, ArenaSlateDark)
+                        }
+                    )
+                )
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(accent.copy(alpha = 0.2f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Bolt,
+                            contentDescription = stringResource(R.string.refer_pass_title),
+                            tint = accent,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(R.string.refer_pass_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = TextPrimary,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = if (hasPass) {
+                                "You earn ₹$boostedBonus per invite (2X)! Your friend gets ₹$baseBonus."
+                            } else {
+                                "Pay ₹${settings.referPassPrice} via UPI for ${settings.referPassDays} Days • Earn ₹$boostedBonus per invite instead of ₹$baseBonus!"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary
+                        )
+                    }
+                }
+
+                Surface(
+                    color = accent.copy(alpha = 0.22f),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text(
+                        text = if (hasPass) {
+                            "${stringResource(R.string.refer_pass_active_badge)} • ${daysLeft}d"
+                        } else {
+                            "2X • ₹${settings.referPassPrice}"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accent,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                VipPerkChip(label = "2X Invite: ₹$boostedBonus", modifier = Modifier.weight(1f))
+                VipPerkChip(label = "No Match Needed", modifier = Modifier.weight(1f))
+                VipPerkChip(label = "${settings.referPassDays}d Validity", modifier = Modifier.weight(1f))
+            }
+
+            if (!hasPass && settings.hasReferPassEnabled) {
+                if (pendingReferDeposit != null) {
+                    PendingPassVerificationBanner(
+                        passName = "2X Refer Pass",
+                        deposit = pendingReferDeposit
+                    )
+                } else {
+                    Button(
+                        onClick = { showReferUpiDialog = true },
+                        enabled = !isBusy,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = CoinGold,
+                            contentColor = ArenaObsidian
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("activate_refer_pass_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.QrCode2,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Pay ₹${settings.referPassPrice} via UPI (PhonePe/GPay/Paytm)",
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = "Direct UPI payment required • Wallet balance cannot buy Passes",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary
+                    )
+                }
+            }
+        }
+    }
+
+    if (showReferUpiDialog) {
+        PassUpiPaymentDialog(
+            passTitle = "Unlock 2X Refer Pass (${settings.referPassDays} Days)",
+            passBenefits = "Earn ₹$boostedBonus (2X) for every friend invite • No match needed",
+            amount = settings.referPassPrice,
+            settings = settings,
+            prefsKeyPrefix = "refer_pass",
+            transactionNotePrefix = "Firebattle 2X Refer Pass",
+            isBusy = isBusy,
+            onSubmitUpiOrder = { utr, onSuccess ->
+                onSubmitPassUpi(DEPOSIT_PURPOSE_REFER_PASS, utr, onSuccess)
+            },
+            onFeedback = onFeedback,
+            onDismiss = { showReferUpiDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun PendingPassVerificationBanner(
+    passName: String,
+    deposit: DepositRequest
+) {
+    Surface(
+        color = BlazeOrangeContainer,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, CoinGold.copy(alpha = 0.7f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("pending_pass_verification_banner")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Filled.AccessTime,
+                contentDescription = "Pending UPI verification",
+                tint = CoinGold,
+                modifier = Modifier.size(20.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "UPI Submitted • Waiting Admin Verification",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = CoinGold,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = "$passName (₹${deposit.amount}) • Ref: ${deposit.utr}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun PassUpiPaymentDialog(
+    passTitle: String,
+    passBenefits: String,
+    amount: Long,
+    settings: AppSettings,
+    prefsKeyPrefix: String,
+    transactionNotePrefix: String,
+    isBusy: Boolean,
+    onSubmitUpiOrder: (utr: String, onSuccess: () -> Unit) -> Unit,
+    onFeedback: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var utrInput by rememberSaveable(prefsKeyPrefix) { mutableStateOf("") }
+    val scrollState = rememberScrollState()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ArenaSlateDark,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = passTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = CoinGold,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = passBenefits,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(scrollState),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    color = BlazeOrangeContainer,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, BlazeOrange.copy(alpha = 0.6f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Direct UPI Only (PhonePe / GPay / Paytm). Wallet balance cannot be used to activate this Pass.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = CoinGold,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+
+                UpiQrPaymentCard(
+                    upiId = settings.upiId,
+                    upiName = settings.upiName,
+                    amount = amount,
+                    onFeedback = onFeedback,
+                    isBusy = isBusy,
+                    prefsKeyPrefix = prefsKeyPrefix,
+                    transactionNotePrefix = transactionNotePrefix,
+                    payButtonLabel = "Pay ₹$amount via PhonePe / GPay / Paytm",
+                    onUpiRefCaptured = { ref ->
+                        if (utrInput.isBlank()) utrInput = ref
+                    },
+                    onAutoSubmitUpiDeposit = { _, ref ->
+                        onSubmitUpiOrder(ref) {
+                            onDismiss()
+                        }
+                    }
+                )
+
+                Text(
+                    text = "Paid by scanning QR from another phone? Enter 12-digit UTR / Ref ID & tap Submit:",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextMuted
+                )
+
+                OutlinedTextField(
+                    value = utrInput,
+                    onValueChange = { utrInput = it.uppercase().filter { ch -> ch.isLetterOrDigit() }.take(32) },
+                    label = { Text("UPI UTR / Reference ID (optional if paid above)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = EmeraldWin,
+                        unfocusedBorderColor = ArenaSlateBorder,
+                        focusedContainerColor = ArenaSlateSurface,
+                        unfocusedContainerColor = ArenaSlateSurface,
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("pass_upi_utr_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val cleanUtr = utrInput.trim()
+                    if (cleanUtr.length < 6) {
+                        onFeedback("Tap 'Pay ₹$amount via PhonePe / GPay / Paytm' above or enter your 12-digit UTR first.")
+                    } else {
+                        onSubmitUpiOrder(cleanUtr) {
+                            onDismiss()
+                        }
+                    }
+                },
+                enabled = !isBusy,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = EmeraldWin,
+                    contentColor = ArenaObsidian
+                ),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("pass_upi_manual_submit_button")
+            ) {
+                Text("I Paid ₹$amount — Submit UTR", fontWeight = FontWeight.ExtraBold)
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text("Close", color = TextSecondary)
+            }
+        }
+    )
 }

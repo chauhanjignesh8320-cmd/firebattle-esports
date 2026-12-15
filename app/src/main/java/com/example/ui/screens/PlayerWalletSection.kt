@@ -1266,22 +1266,41 @@ private fun WalletTransactionsPanel(
     val entries = remember(deposits, withdrawals, registrations) {
         buildList {
             deposits.forEach { dep ->
-                val creditedTotal = dep.amount + dep.bonusAmount
-                add(
-                    WalletTxEntry(
-                        id = "dep_${dep.id}",
-                        title = "UPI Deposit • Ref ${dep.utr}",
-                        subtitle = if (dep.bonusAmount > 0L) {
-                            "Paid ₹${dep.amount} + ₹${dep.bonusAmount} Offer Bonus • ${formatTimestampShort(dep.createdAt)}"
-                        } else {
-                            formatTimestampShort(dep.createdAt)
-                        },
-                        amountText = "+₹$creditedTotal",
-                        isCredit = true,
-                        status = dep.status,
-                        timestamp = dep.createdAt
+                if (dep.isPassOrder) {
+                    val passTitle = if (dep.isVipPassOrder) {
+                        "👑 PRO VIP Pass UPI • Ref ${dep.utr}"
+                    } else {
+                        "⚡ 2X Refer Pass UPI • Ref ${dep.utr}"
+                    }
+                    add(
+                        WalletTxEntry(
+                            id = "dep_${dep.id}",
+                            title = passTitle,
+                            subtitle = "Direct UPI Pass Order (No Wallet Credit) • ${formatTimestampShort(dep.createdAt)}",
+                            amountText = "₹${dep.amount}",
+                            isCredit = false,
+                            status = dep.status,
+                            timestamp = dep.createdAt
+                        )
                     )
-                )
+                } else {
+                    val creditedTotal = dep.amount + dep.bonusAmount
+                    add(
+                        WalletTxEntry(
+                            id = "dep_${dep.id}",
+                            title = "UPI Deposit • Ref ${dep.utr}",
+                            subtitle = if (dep.bonusAmount > 0L) {
+                                "Paid ₹${dep.amount} + ₹${dep.bonusAmount} Offer Bonus • ${formatTimestampShort(dep.createdAt)}"
+                            } else {
+                                formatTimestampShort(dep.createdAt)
+                            },
+                            amountText = "+₹$creditedTotal",
+                            isCredit = true,
+                            status = dep.status,
+                            timestamp = dep.createdAt
+                        )
+                    )
+                }
             }
             withdrawals.forEach { wd ->
                 add(

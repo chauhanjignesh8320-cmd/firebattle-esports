@@ -190,8 +190,7 @@ fun PlayerDashboardScreen(
     onClaimDailyCheckIn: () -> Unit = {},
     onClaimSpinReward: (Long, Boolean) -> Unit = { _, _ -> },
     onClaimScratchReward: (Long) -> Unit = {},
-    onPurchaseVipPass: () -> Unit = {},
-    onPurchaseOfferPass: () -> Unit = {},
+    onSubmitPassUpi: (purpose: String, utr: String, onSuccess: () -> Unit) -> Unit = { _, _, _ -> },
     onClaimPassTier: (Long, String) -> Unit = { _, _ -> },
     onSubmitTaskClaim: (AppTask, String, () -> Unit) -> Unit = { _, _, _ -> },
     onUpdateProfile: (ign: String, gameUid: String, phone: String, onSuccess: () -> Unit) -> Unit,
@@ -236,6 +235,9 @@ fun PlayerDashboardScreen(
     if (showEarnArena) {
         val myRegistrations = (myRegistrationsListState as? UiState.Success)?.data.orEmpty()
         val milestoneClaims = (referralMilestonesState as? UiState.Success)?.data.orEmpty()
+        val pendingDeposits = (depositsState as? UiState.Success)?.data.orEmpty().filter { it.status == "Pending" }
+        val pendingVipDeposit = pendingDeposits.firstOrNull { it.isVipPassOrder }
+        val pendingReferDeposit = pendingDeposits.firstOrNull { it.isReferPassOrder }
         PlayerEarnHubScreen(
             profile = profile,
             settings = activeSettings,
@@ -246,13 +248,14 @@ fun PlayerDashboardScreen(
             myPassClaims = myPassClaims,
             myRegistrations = myRegistrations,
             milestoneClaims = milestoneClaims,
+            pendingVipDeposit = pendingVipDeposit,
+            pendingReferDeposit = pendingReferDeposit,
             isBusy = isBusy,
             onClaimWatchedAdReward = onClaimWatchedAdReward,
             onClaimDailyCheckIn = onClaimDailyCheckIn,
             onClaimSpinReward = onClaimSpinReward,
             onClaimScratchReward = onClaimScratchReward,
-            onPurchaseVipPass = onPurchaseVipPass,
-            onPurchaseOfferPass = onPurchaseOfferPass,
+            onSubmitPassUpi = onSubmitPassUpi,
             onClaimPassTier = onClaimPassTier,
             onClaimMilestone = onClaimReferralMilestone,
             onSubmitTaskClaim = onSubmitTaskClaim,
@@ -344,7 +347,7 @@ fun PlayerDashboardScreen(
                             onSubmitWithdrawal = onSubmitWithdrawal,
                             onApplyReferralCode = onApplyReferralCode,
                             onClaimReferralMilestone = onClaimReferralMilestone,
-                            onPurchaseVipPass = onPurchaseVipPass,
+                            onSubmitPassUpi = onSubmitPassUpi,
                             onUpdateProfile = onUpdateProfile,
                             onOpenAlerts = { showAlertsDialog = true },
                             onCopyFeedback = onCopyFeedback,
@@ -425,7 +428,7 @@ fun PlayerDashboardScreen(
                     onSubmitWithdrawal = onSubmitWithdrawal,
                     onApplyReferralCode = onApplyReferralCode,
                     onClaimReferralMilestone = onClaimReferralMilestone,
-                    onPurchaseVipPass = onPurchaseVipPass,
+                    onSubmitPassUpi = onSubmitPassUpi,
                     onUpdateProfile = onUpdateProfile,
                     onOpenAlerts = { showAlertsDialog = true },
                     onCopyFeedback = onCopyFeedback,
@@ -610,7 +613,7 @@ private fun PlayerTabContent(
     onSubmitWithdrawal: (String, String, () -> Unit) -> Unit,
     onApplyReferralCode: (String, () -> Unit) -> Unit,
     onClaimReferralMilestone: (Long) -> Unit = {},
-    onPurchaseVipPass: () -> Unit = {},
+    onSubmitPassUpi: (purpose: String, utr: String, onSuccess: () -> Unit) -> Unit = { _, _, _ -> },
     onUpdateProfile: (String, String, String, () -> Unit) -> Unit,
     onOpenAlerts: () -> Unit = {},
     onCopyFeedback: (String) -> Unit,
@@ -621,6 +624,8 @@ private fun PlayerTabContent(
     val completedMatchesList = (completedMatchesState as? UiState.Success)?.data.orEmpty()
     val myRegistrationsList = (myRegistrationsListState as? UiState.Success)?.data.orEmpty()
     val milestoneClaimsList = (referralMilestonesState as? UiState.Success)?.data.orEmpty()
+    val pendingReferDeposit = (depositsState as? UiState.Success)?.data.orEmpty()
+        .firstOrNull { it.status == "Pending" && it.isReferPassOrder }
     when (selectedTab) {
         PlayerTab.TOURNAMENTS -> TournamentsSection(
             profile = profile,
@@ -641,7 +646,6 @@ private fun PlayerTabContent(
             onRequestJoin = onRequestJoin,
             onInspectMatch = onInspectMatch,
             onClaimMilestone = onClaimReferralMilestone,
-            onPurchaseVipPass = onPurchaseVipPass,
             onCopyFeedback = onCopyFeedback,
             modifier = modifier
         )
@@ -673,11 +677,13 @@ private fun PlayerTabContent(
             settingsState = settingsState,
             referralsState = referralsState,
             milestoneClaimsState = referralMilestonesState,
+            pendingReferDeposit = pendingReferDeposit,
             initialReferralCode = initialReferralCode,
             referralDeepLinkTrigger = referralDeepLinkTrigger,
             isBusy = isBusy,
             onApplyReferralCode = onApplyReferralCode,
             onClaimMilestone = onClaimReferralMilestone,
+            onSubmitPassUpi = onSubmitPassUpi,
             onCopyFeedback = onCopyFeedback,
             modifier = modifier
         )
@@ -799,7 +805,6 @@ private fun TournamentsSection(
     onRequestJoin: (TournamentMatch) -> Unit,
     onInspectMatch: (TournamentMatch) -> Unit,
     onClaimMilestone: (Long) -> Unit = {},
-    onPurchaseVipPass: () -> Unit = {},
     onCopyFeedback: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -887,7 +892,6 @@ private fun TournamentsSection(
             },
             onInspectMatch = onInspectMatch,
             onClaimMilestone = onClaimMilestone,
-            onPurchaseVipPass = onPurchaseVipPass,
             onOpenEarnHub = onOpenEarnHub,
             onOpenWallet = { onSelectTab(PlayerTab.WALLET) },
             onOpenRefer = { onSelectTab(PlayerTab.REFER) },
@@ -1502,10 +1506,15 @@ private fun RequestsHistorySection(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
+                                    val requestTitle = when {
+                                        dep.isVipPassOrder -> "👑 PRO VIP Pass UPI • ₹${dep.amount} • Ref: ${dep.utr}"
+                                        dep.isReferPassOrder -> "⚡ 2X Refer Pass UPI • ₹${dep.amount} • Ref: ${dep.utr}"
+                                        else -> "₹${dep.amount} • Ref: ${dep.utr}"
+                                    }
                                     Text(
-                                        text = "₹${dep.amount} • Ref: ${dep.utr}",
+                                        text = requestTitle,
                                         style = MaterialTheme.typography.titleSmall,
-                                        color = TextPrimary
+                                        color = if (dep.isVipPassOrder) CoinGold else if (dep.isReferPassOrder) EmeraldWin else TextPrimary
                                     )
                                     Text(
                                         text = formatTimestampShort(dep.createdAt),

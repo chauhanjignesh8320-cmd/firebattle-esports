@@ -70,6 +70,7 @@ import com.example.data.model.AppSettings
 import com.example.data.model.AppTask
 import com.example.data.model.BooyahPassClaim
 import com.example.data.model.DailyBonusState
+import com.example.data.model.DepositRequest
 import com.example.data.model.MatchRegistration
 import com.example.data.model.ReferralMilestoneClaim
 import com.example.data.model.SQUAD_MILESTONE_TIERS
@@ -84,6 +85,7 @@ import com.example.ui.components.InstallEarnTasksCard
 import com.example.ui.components.LuckySpinWheelDialog
 import com.example.ui.components.MysteryScratchDialog
 import com.example.ui.components.MysteryScratchPromoCard
+import com.example.ui.components.Refer2xPassCard
 import com.example.ui.components.SpinWheelPromoCard
 import com.example.ui.theme.ArenaHeaderNavy
 import com.example.ui.theme.ArenaInkDark
@@ -396,13 +398,14 @@ fun PlayerEarnHubScreen(
     myPassClaims: List<BooyahPassClaim> = emptyList(),
     myRegistrations: List<MatchRegistration> = emptyList(),
     milestoneClaims: List<ReferralMilestoneClaim> = emptyList(),
+    pendingVipDeposit: DepositRequest? = null,
+    pendingReferDeposit: DepositRequest? = null,
     isBusy: Boolean,
     onClaimWatchedAdReward: () -> Unit,
     onClaimDailyCheckIn: () -> Unit,
     onClaimSpinReward: (Long, Boolean) -> Unit,
     onClaimScratchReward: (Long) -> Unit = {},
-    onPurchaseVipPass: () -> Unit = {},
-    onPurchaseOfferPass: () -> Unit = {},
+    onSubmitPassUpi: (purpose: String, utr: String, onSuccess: () -> Unit) -> Unit = { _, _, _ -> },
     onClaimPassTier: (Long, String) -> Unit = { _, _ -> },
     onClaimMilestone: (Long) -> Unit = {},
     onSubmitTaskClaim: (AppTask, String, () -> Unit) -> Unit,
@@ -693,10 +696,10 @@ fun PlayerEarnHubScreen(
                         dailyBonusState = dailyBonusState,
                         adRewardState = adRewardState,
                         myPassClaims = myPassClaims,
+                        pendingVipDeposit = pendingVipDeposit,
                         isBusy = isBusy,
-                        onPurchaseVipPass = onPurchaseVipPass,
+                        onSubmitPassUpi = onSubmitPassUpi,
                         onClaimPassTier = onClaimPassTier,
-                        onOpenWallet = onOpenWallet,
                         onFeedback = onCopyFeedback
                     )
                 }
@@ -759,9 +762,7 @@ fun PlayerEarnHubScreen(
                         isBusy = isBusy,
                         darkTheme = true,
                         onSubmitClaim = onSubmitTaskClaim,
-                        onFeedback = onCopyFeedback,
-                        onPurchaseOfferPass = onPurchaseOfferPass,
-                        onOpenWallet = onOpenWallet
+                        onFeedback = onCopyFeedback
                     )
                 }
             }
@@ -780,6 +781,19 @@ fun PlayerEarnHubScreen(
                         context.startActivity(Intent.createChooser(sendIntent, "Share Gamer Card"))
                     }
                 )
+            }
+
+            if (settings.hasReferPassEnabled || profile.hasReferPassActive(nowMs)) {
+                item {
+                    Refer2xPassCard(
+                        profile = profile,
+                        settings = settings,
+                        pendingReferDeposit = pendingReferDeposit,
+                        isBusy = isBusy,
+                        onSubmitPassUpi = onSubmitPassUpi,
+                        onFeedback = onCopyFeedback
+                    )
+                }
             }
 
             item {
@@ -1133,6 +1147,7 @@ private fun SquadInvitePassCard(
                                 color = TextPrimary,
                                 fontWeight = FontWeight.ExtraBold
                             )
+                            val effectiveInviteReward = profile.effectiveReferrerReward(referralBonus)
                             Text(
                                 text = when {
                                     claimableTier != null ->
@@ -1140,7 +1155,7 @@ private fun SquadInvitePassCard(
                                     nextLockedTier != null ->
                                         "Invite ${(nextLockedTier.requiredReferrals - profile.referralCount).coerceAtLeast(1)} more friend(s) -> +₹${nextLockedTier.bonusAmount} bonus!"
                                     else ->
-                                        "All Squad Milestones Unlocked! Keep inviting for ₹$referralBonus each."
+                                        "All Squad Milestones Unlocked! Keep inviting for ₹$effectiveInviteReward each."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (claimableTier != null) CoinGold else EmeraldWin

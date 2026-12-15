@@ -169,15 +169,15 @@ data class AppSettings(
     val vipPassEnabled: Boolean = true,
     val vipPassPrice: Long = 49L,
     val vipPassDays: Long = 30L,
-    val offerPassEnabled: Boolean = true,
-    val offerPassPrice: Long = 29L,
-    val offerPassDays: Long = 30L,
+    val referPassEnabled: Boolean = true,
+    val referPassPrice: Long = 29L,
+    val referPassDays: Long = 30L,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     val hasVipPassEnabled: Boolean
         get() = vipPassEnabled && vipPassPrice in 19L..999L && vipPassDays in 7L..90L
-    val hasOfferPassEnabled: Boolean
-        get() = offerPassEnabled && offerPassPrice in 19L..499L && offerPassDays in 7L..90L
+    val hasReferPassEnabled: Boolean
+        get() = referPassEnabled && referPassPrice in 19L..499L && referPassDays in 7L..90L
     val hasActiveDepositOffer: Boolean
         get() = depositBonusPercent in 1L..100L
 
@@ -258,10 +258,10 @@ data class UserProfile(
     val vipTotalSpent: Long = 0L,
     val lastVipPassId: String = "",
     val lastPassClaimId: String = "",
-    val offerPassExpiresAt: Timestamp? = null,
-    val offerPassCount: Long = 0L,
-    val offerPassTotalSpent: Long = 0L,
-    val lastOfferPassId: String = "",
+    val referPassExpiresAt: Timestamp? = null,
+    val referPassCount: Long = 0L,
+    val referPassTotalSpent: Long = 0L,
+    val lastReferPassId: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -276,20 +276,21 @@ data class UserProfile(
         return ((expMs - nowMillis) + 86_399_999L) / 86_400_000L
     }
 
-    fun hasOfferPassActive(nowMillis: Long = System.currentTimeMillis()): Boolean {
-        val expMs = offerPassExpiresAt?.toDate()?.time ?: return false
+    fun hasReferPassActive(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        val expMs = referPassExpiresAt?.toDate()?.time ?: return false
         return expMs > nowMillis
     }
 
-    fun offerPassDaysRemaining(nowMillis: Long = System.currentTimeMillis()): Long {
-        val expMs = offerPassExpiresAt?.toDate()?.time ?: return 0L
+    fun referPassDaysRemaining(nowMillis: Long = System.currentTimeMillis()): Long {
+        val expMs = referPassExpiresAt?.toDate()?.time ?: return 0L
         if (expMs <= nowMillis) return 0L
         return ((expMs - nowMillis) + 86_399_999L) / 86_400_000L
     }
 
-    fun effectiveTaskReward(baseReward: Long, nowMillis: Long = System.currentTimeMillis()): Long {
-        val safeBase = baseReward.coerceIn(1L, 500L)
-        return if (hasOfferPassActive(nowMillis)) (safeBase * 2L).coerceAtMost(1000L) else safeBase
+    fun effectiveReferrerReward(baseBonus: Long, nowMillis: Long = System.currentTimeMillis()): Long {
+        val safeBase = baseBonus.coerceIn(0L, 1000L)
+        if (safeBase == 0L) return 0L
+        return if (hasReferPassActive(nowMillis)) (safeBase * 2L).coerceAtMost(2000L) else safeBase
     }
 
     fun effectiveWithdrawalFeePercent(baseFeePercent: Long): Long =
@@ -423,8 +424,12 @@ data class ReferralRecord(
     val referrerUid: String = "",
     val referrerCode: String = "",
     val bonusAmount: Long = 0L,
+    val referrerBonus: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null
-)
+) {
+    val resolvedReferrerBonus: Long
+        get() = if (referrerBonus > 0L) referrerBonus else bonusAmount
+}
 
 @Keep
 @IgnoreExtraProperties
@@ -569,6 +574,10 @@ data class MatchRegistration(
     @ServerTimestamp val createdAt: Timestamp? = null
 )
 
+const val DEPOSIT_PURPOSE_WALLET = "WALLET"
+const val DEPOSIT_PURPOSE_VIP_PASS = "VIP_PASS"
+const val DEPOSIT_PURPOSE_REFER_PASS = "REFER_PASS"
+
 @Keep
 @IgnoreExtraProperties
 data class DepositRequest(
@@ -579,10 +588,27 @@ data class DepositRequest(
     val amount: Long = 0L,
     val bonusAmount: Long = 0L,
     val utr: String = "",
+    val purpose: String = DEPOSIT_PURPOSE_WALLET,
     val status: String = "Pending",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
-)
+) {
+    val resolvedPurpose: String
+        get() = when (purpose.trim().uppercase()) {
+            DEPOSIT_PURPOSE_VIP_PASS -> DEPOSIT_PURPOSE_VIP_PASS
+            DEPOSIT_PURPOSE_REFER_PASS -> DEPOSIT_PURPOSE_REFER_PASS
+            else -> DEPOSIT_PURPOSE_WALLET
+        }
+
+    val isVipPassOrder: Boolean
+        get() = resolvedPurpose == DEPOSIT_PURPOSE_VIP_PASS
+
+    val isReferPassOrder: Boolean
+        get() = resolvedPurpose == DEPOSIT_PURPOSE_REFER_PASS
+
+    val isPassOrder: Boolean
+        get() = isVipPassOrder || isReferPassOrder
+}
 
 @Keep
 @IgnoreExtraProperties
@@ -668,18 +694,20 @@ data class VipPassPurchase(
     val ign: String = "",
     val pricePaid: Long = 0L,
     val durationDays: Long = 30L,
+    val depositId: String = "",
     val purchasedAt: Timestamp? = null,
     val expiresAt: Timestamp? = null
 )
 
 @Keep
 @IgnoreExtraProperties
-data class OfferPassPurchase(
+data class ReferPassPurchase(
     @DocumentId val id: String = "",
     val userId: String = "",
     val ign: String = "",
     val pricePaid: Long = 0L,
     val durationDays: Long = 30L,
+    val depositId: String = "",
     val purchasedAt: Timestamp? = null,
     val expiresAt: Timestamp? = null
 )

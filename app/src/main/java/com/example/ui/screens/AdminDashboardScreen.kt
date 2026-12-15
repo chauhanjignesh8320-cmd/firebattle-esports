@@ -111,8 +111,8 @@ import com.example.data.model.DepositRequest
 import com.example.data.model.LEGACY_GITHUB_PAGES_URL
 import com.example.data.model.LEGACY_VERCEL_URL
 import com.example.data.model.MatchRegistration
-import com.example.data.model.OfferPassPurchase
 import com.example.data.model.OwnerPayout
+import com.example.data.model.ReferPassPurchase
 import com.example.data.model.TaskClaim
 import com.example.data.model.TournamentMatch
 import com.example.data.model.UiState
@@ -160,7 +160,7 @@ fun AdminDashboardScreen(
     adRewardStatesState: UiState<List<AdRewardState>> = UiState.Success(emptyList()),
     dailyBonusStatesState: UiState<List<DailyBonusState>> = UiState.Success(emptyList()),
     allVipPassesState: UiState<List<VipPassPurchase>> = UiState.Success(emptyList()),
-    allOfferPassesState: UiState<List<OfferPassPurchase>> = UiState.Success(emptyList()),
+    allReferPassesState: UiState<List<ReferPassPurchase>> = UiState.Success(emptyList()),
     isBusy: Boolean,
     openDepositsTrigger: Int = 0,
     autoSchedule: AutoMatchSchedule = AutoMatchSchedule(),
@@ -285,7 +285,7 @@ fun AdminDashboardScreen(
                         adRewardStatesState = adRewardStatesState,
                         dailyBonusStatesState = dailyBonusStatesState,
                         allVipPassesState = allVipPassesState,
-                        allOfferPassesState = allOfferPassesState,
+                        allReferPassesState = allReferPassesState,
                         isBusy = isBusy,
                         autoSchedule = autoSchedule,
                         onRefreshApkDownloads = onRefreshApkDownloads,
@@ -372,7 +372,7 @@ fun AdminDashboardScreen(
                     adRewardStatesState = adRewardStatesState,
                     dailyBonusStatesState = dailyBonusStatesState,
                     allVipPassesState = allVipPassesState,
-                    allOfferPassesState = allOfferPassesState,
+                    allReferPassesState = allReferPassesState,
                     isBusy = isBusy,
                     autoSchedule = autoSchedule,
                     onRefreshApkDownloads = onRefreshApkDownloads,
@@ -576,7 +576,7 @@ private fun AdminTabBody(
     adRewardStatesState: UiState<List<AdRewardState>>,
     dailyBonusStatesState: UiState<List<DailyBonusState>>,
     allVipPassesState: UiState<List<VipPassPurchase>>,
-    allOfferPassesState: UiState<List<OfferPassPurchase>>,
+    allReferPassesState: UiState<List<ReferPassPurchase>>,
     isBusy: Boolean,
     autoSchedule: AutoMatchSchedule,
     onRefreshApkDownloads: () -> Unit,
@@ -651,7 +651,7 @@ private fun AdminTabBody(
                         matchesState = matchesState,
                         withdrawalsState = withdrawalsState,
                         allVipPassesState = allVipPassesState,
-                        allOfferPassesState = allOfferPassesState,
+                        allReferPassesState = allReferPassesState,
                         profitSummary = profitSummary,
                         onWithdrawProfitClick = onOpenProfitWithdraw
                     )
@@ -899,7 +899,12 @@ private fun AdminDepositCard(
     onApprove: () -> Unit,
     onReject: () -> Unit
 ) {
-    val previewBonus = if (deposit.status == "Pending") {
+    val isVipOrder = deposit.isVipPassOrder
+    val isReferOrder = deposit.isReferPassOrder
+    val isPassOrder = deposit.isPassOrder
+    val previewBonus = if (isPassOrder) {
+        0L
+    } else if (deposit.status == "Pending") {
         settings.calculateDepositBonus(deposit.amount)
     } else {
         deposit.bonusAmount
@@ -907,13 +912,41 @@ private fun AdminDepositCard(
     Surface(
         color = ArenaSlateDark,
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, ArenaSlateBorder),
-        modifier = Modifier.fillMaxWidth()
+        border = BorderStroke(
+            width = 1.dp,
+            color = when {
+                isVipOrder -> CoinGold.copy(alpha = 0.72f)
+                isReferOrder -> EmeraldWin.copy(alpha = 0.72f)
+                else -> ArenaSlateBorder
+            }
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("admin_deposit_card_${deposit.id}")
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            if (isPassOrder) {
+                Surface(
+                    color = (if (isVipOrder) CoinGold else EmeraldWin).copy(alpha = 0.16f),
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, (if (isVipOrder) CoinGold else EmeraldWin).copy(alpha = 0.5f))
+                ) {
+                    Text(
+                        text = if (isVipOrder) {
+                            "👑 PRO VIP PASS ORDER • No Wallet Credit"
+                        } else {
+                            "⚡ 2X REFER PASS ORDER • No Wallet Credit"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isVipOrder) CoinGold else EmeraldWin,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -923,7 +956,7 @@ private fun AdminDepositCard(
                     Text(
                         text = "₹${deposit.amount} • ${deposit.ign}",
                         style = MaterialTheme.typography.titleMedium,
-                        color = EmeraldWin
+                        color = if (isVipOrder) CoinGold else EmeraldWin
                     )
                     Text(
                         text = "+91 ${deposit.phone} • Ref ID: ${deposit.utr}",
@@ -959,15 +992,21 @@ private fun AdminDepositCard(
                         onClick = onApprove,
                         enabled = !isBusy,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = EmeraldWin,
+                            containerColor = if (isVipOrder) CoinGold else EmeraldWin,
                             contentColor = ArenaObsidian
                         ),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
+                            .testTag("admin_deposit_approve_${deposit.id}")
                     ) {
-                        Text("Approve", fontWeight = FontWeight.Bold)
+                        Text(
+                            text = if (isPassOrder) "Verify UPI & Activate Pass" else "Approve",
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     Button(
                         onClick = onReject,
@@ -980,6 +1019,7 @@ private fun AdminDepositCard(
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
+                            .testTag("admin_deposit_reject_${deposit.id}")
                     ) {
                         Text("Reject", fontWeight = FontWeight.Bold)
                     }
@@ -1355,7 +1395,7 @@ private fun AdminEarningsOverviewCard(
     matchesState: UiState<List<TournamentMatch>>,
     withdrawalsState: UiState<List<WithdrawalRequest>>,
     allVipPassesState: UiState<List<VipPassPurchase>>,
-    allOfferPassesState: UiState<List<OfferPassPurchase>>,
+    allReferPassesState: UiState<List<ReferPassPurchase>>,
     profitSummary: OwnerProfitSummary,
     onWithdrawProfitClick: () -> Unit
 ) {
@@ -1366,8 +1406,8 @@ private fun AdminEarningsOverviewCard(
         ?.sumOf { it.entry * it.joinedCount } ?: 0L
     val vipPasses = (allVipPassesState as? UiState.Success)?.data.orEmpty()
     val vipRevenue = remember(vipPasses) { vipPasses.sumOf { it.pricePaid } }
-    val offerPasses = (allOfferPassesState as? UiState.Success)?.data.orEmpty()
-    val offerPassRevenue = remember(offerPasses) { offerPasses.sumOf { it.pricePaid } }
+    val referPasses = (allReferPassesState as? UiState.Success)?.data.orEmpty()
+    val referPassRevenue = remember(referPasses) { referPasses.sumOf { it.pricePaid } }
 
     Surface(
         color = ArenaSlateDark,
@@ -1431,8 +1471,8 @@ private fun AdminEarningsOverviewCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                StatTile("Offer 2X Sold", "${offerPasses.size}", EmeraldWin, Modifier.weight(1f))
-                StatTile("Offer Pass Rev", "₹$offerPassRevenue", EmeraldWin, Modifier.weight(1f))
+                StatTile("Refer 2X Sold", "${referPasses.size}", EmeraldWin, Modifier.weight(1f))
+                StatTile("Refer Pass Rev", "₹$referPassRevenue", EmeraldWin, Modifier.weight(1f))
             }
             Button(
                 onClick = onWithdrawProfitClick,
@@ -1995,14 +2035,14 @@ private fun AdminSettingsCard(
     var vipPassDays by rememberSaveable(initialSettings.vipPassDays) {
         mutableStateOf(initialSettings.vipPassDays.toString())
     }
-    var offerPassEnabled by rememberSaveable(initialSettings.offerPassEnabled) {
-        mutableStateOf(initialSettings.offerPassEnabled)
+    var referPassEnabled by rememberSaveable(initialSettings.referPassEnabled) {
+        mutableStateOf(initialSettings.referPassEnabled)
     }
-    var offerPassPrice by rememberSaveable(initialSettings.offerPassPrice) {
-        mutableStateOf(initialSettings.offerPassPrice.toString())
+    var referPassPrice by rememberSaveable(initialSettings.referPassPrice) {
+        mutableStateOf(initialSettings.referPassPrice.toString())
     }
-    var offerPassDays by rememberSaveable(initialSettings.offerPassDays) {
-        mutableStateOf(initialSettings.offerPassDays.toString())
+    var referPassDays by rememberSaveable(initialSettings.referPassDays) {
+        mutableStateOf(initialSettings.referPassDays.toString())
     }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
@@ -2795,7 +2835,7 @@ private fun AdminSettingsCard(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Players pay from wallet for 50% fee off, 2X scratch & PRO Booyah track.",
+                                text = "Players pay via direct UPI (verified in Deposits) for 50% fee off, 2X scratch & PRO Booyah track.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = TextSecondary
                             )
@@ -2848,7 +2888,7 @@ private fun AdminSettingsCard(
             }
 
             Text(
-                text = "⚡ App-Offer 2X Pass (No-Match Earnings + Partner CPA)",
+                text = "⚡ 2X Refer Pass (Earn Without Matches + Viral Growth)",
                 style = MaterialTheme.typography.titleMedium,
                 color = EmeraldWin,
                 modifier = Modifier.padding(top = 6.dp)
@@ -2856,10 +2896,10 @@ private fun AdminSettingsCard(
             Surface(
                 color = ArenaSlateSurface,
                 shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, if (offerPassEnabled) EmeraldWin.copy(alpha = 0.7f) else ArenaSlateBorder),
+                border = BorderStroke(1.dp, if (referPassEnabled) EmeraldWin.copy(alpha = 0.7f) else ArenaSlateBorder),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("settings_offer_pass_card")
+                    .testTag("settings_refer_pass_card")
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -2872,31 +2912,31 @@ private fun AdminSettingsCard(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Enable App-Offer 2X Pass",
+                                text = "Enable 2X Refer Pass",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = TextPrimary,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Players pay from wallet for 2X bonus on Partner App Offers (no match needed).",
+                                text = "Players pay via direct UPI (verified in Deposits) to earn 2X bonus on every friend invite (invited friend gets 1X).",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = TextSecondary
                             )
                         }
                         Switch(
-                            checked = offerPassEnabled,
-                            onCheckedChange = { offerPassEnabled = it },
+                            checked = referPassEnabled,
+                            onCheckedChange = { referPassEnabled = it },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = ArenaObsidian,
                                 checkedTrackColor = EmeraldWin
                             ),
-                            modifier = Modifier.testTag("settings_offer_pass_switch")
+                            modifier = Modifier.testTag("settings_refer_pass_switch")
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedTextField(
-                            value = offerPassPrice,
-                            onValueChange = { offerPassPrice = it.filter { ch -> ch.isDigit() }.take(3) },
+                            value = referPassPrice,
+                            onValueChange = { referPassPrice = it.filter { ch -> ch.isDigit() }.take(3) },
                             label = { Text("Pass Price (₹19-499)") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
@@ -2904,11 +2944,11 @@ private fun AdminSettingsCard(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .testTag("settings_offer_price_input")
+                                .testTag("settings_refer_price_input")
                         )
                         OutlinedTextField(
-                            value = offerPassDays,
-                            onValueChange = { offerPassDays = it.filter { ch -> ch.isDigit() }.take(2) },
+                            value = referPassDays,
+                            onValueChange = { referPassDays = it.filter { ch -> ch.isDigit() }.take(2) },
                             label = { Text("Validity (7-90d)") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
@@ -2916,13 +2956,13 @@ private fun AdminSettingsCard(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .testTag("settings_offer_days_input")
+                                .testTag("settings_refer_days_input")
                         )
                     }
-                    val previewOfferPrice = (offerPassPrice.toLongOrNull() ?: 29L).coerceIn(19L, 499L)
-                    val previewOfferDays = (offerPassDays.toLongOrNull() ?: 30L).coerceIn(7L, 90L)
+                    val previewReferPrice = (referPassPrice.toLongOrNull() ?: 29L).coerceIn(19L, 499L)
+                    val previewReferDays = (referPassDays.toLongOrNull() ?: 30L).coerceIn(7L, 90L)
                     Text(
-                        text = "Profit Forecast ($previewOfferDays-day cycle): 10 Passes = ₹${previewOfferPrice * 10L} • 50 Passes = ₹${previewOfferPrice * 50L} • 100 Passes = ₹${previewOfferPrice * 100L}",
+                        text = "Profit Forecast ($previewReferDays-day cycle): 10 Passes = ₹${previewReferPrice * 10L} • 50 Passes = ₹${previewReferPrice * 50L} • 100 Passes = ₹${previewReferPrice * 100L}",
                         style = MaterialTheme.typography.labelSmall,
                         color = EmeraldWin,
                         fontWeight = FontWeight.SemiBold
@@ -2967,9 +3007,9 @@ private fun AdminSettingsCard(
                             vipPassEnabled = vipPassEnabled,
                             vipPassPriceText = vipPassPrice,
                             vipPassDaysText = vipPassDays,
-                            offerPassEnabled = offerPassEnabled,
-                            offerPassPriceText = offerPassPrice,
-                            offerPassDaysText = offerPassDays
+                            referPassEnabled = referPassEnabled,
+                            referPassPriceText = referPassPrice,
+                            referPassDaysText = referPassDays
                         )
                     )
                 },

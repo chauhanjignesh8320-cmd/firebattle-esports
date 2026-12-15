@@ -181,6 +181,9 @@ fun UpiQrPaymentCard(
     isLightSurface: Boolean = false,
     showQrSection: Boolean = true,
     isBusy: Boolean = false,
+    prefsKeyPrefix: String = "",
+    transactionNotePrefix: String = "Firebattle Wallet",
+    payButtonLabel: String? = null,
     onUpiRefCaptured: (String) -> Unit = {},
     onAutoSubmitUpiDeposit: ((Long, String) -> Unit)? = null,
     onReturnedFromUpiApp: ((Long, String, Boolean) -> Unit)? = null,
@@ -192,13 +195,19 @@ fun UpiQrPaymentCard(
     val prefs = remember(context) {
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     }
+    val cleanPrefix = prefsKeyPrefix.trim()
+    val pendingAmountPrefKey = if (cleanPrefix.isEmpty()) KEY_PENDING_UPI_AMOUNT else "pending_upi_${cleanPrefix}_amount"
+    val pendingRefPrefKey = if (cleanPrefix.isEmpty()) KEY_PENDING_UPI_REF else "pending_upi_${cleanPrefix}_ref"
+    val pendingTsPrefKey = if (cleanPrefix.isEmpty()) KEY_PENDING_UPI_TS else "pending_upi_${cleanPrefix}_ts"
+    val cleanNotePrefix = transactionNotePrefix.trim().ifBlank { "Firebattle Wallet" }
+
     val cleanUpi = upiId.trim()
     val hasValidUpi = cleanUpi.length >= 3 && cleanUpi.contains("@")
-    val pendingRefState = rememberSaveable { mutableStateOf("") }
-    val pendingAmountState = rememberSaveable { mutableLongStateOf(0L) }
-    val pendingLaunchTimeMs = rememberSaveable { mutableLongStateOf(0L) }
-    val pendingLeftToUpiApp = rememberSaveable { mutableStateOf(false) }
-    val pendingAutoSubmitted = rememberSaveable { mutableStateOf(false) }
+    val pendingRefState = rememberSaveable(cleanPrefix) { mutableStateOf("") }
+    val pendingAmountState = rememberSaveable(cleanPrefix) { mutableLongStateOf(0L) }
+    val pendingLaunchTimeMs = rememberSaveable(cleanPrefix) { mutableLongStateOf(0L) }
+    val pendingLeftToUpiApp = rememberSaveable(cleanPrefix) { mutableStateOf(false) }
+    val pendingAutoSubmitted = rememberSaveable(cleanPrefix) { mutableStateOf(false) }
 
     val latestOnUpiRefCaptured by rememberUpdatedState(onUpiRefCaptured)
     val latestOnAutoSubmit by rememberUpdatedState(onAutoSubmitUpiDeposit)
@@ -206,8 +215,17 @@ fun UpiQrPaymentCard(
     val latestOnFeedback by rememberUpdatedState(onFeedback)
     val latestOnVerifyPhonePe by rememberUpdatedState(onVerifyPhonePeOrder)
 
-    val upiUri = remember(cleanUpi, upiName, amount, showQrSection) {
-        if (hasValidUpi && showQrSection) buildUpiPaymentUri(cleanUpi, upiName, amount) else ""
+    val upiUri = remember(cleanUpi, upiName, amount, showQrSection, cleanNotePrefix) {
+        if (hasValidUpi && showQrSection) {
+            buildUpiPaymentUri(
+                upiId = cleanUpi,
+                upiName = upiName,
+                amount = amount,
+                transactionNote = if (amount != null && amount > 0L) "$cleanNotePrefix Rs$amount" else cleanNotePrefix
+            )
+        } else {
+            ""
+        }
     }
     val qrBitmap = remember(upiUri, showQrSection) {
         if (showQrSection && upiUri.isNotBlank()) generateQrImageBitmap(upiUri) else null
@@ -218,9 +236,9 @@ fun UpiQrPaymentCard(
         pendingLaunchTimeMs.longValue = 0L
         pendingLeftToUpiApp.value = false
         prefs.edit()
-            .remove(KEY_PENDING_UPI_AMOUNT)
-            .remove(KEY_PENDING_UPI_REF)
-            .remove(KEY_PENDING_UPI_TS)
+            .remove(pendingAmountPrefKey)
+            .remove(pendingRefPrefKey)
+            .remove(pendingTsPrefKey)
             .apply()
     }
 
@@ -231,9 +249,9 @@ fun UpiQrPaymentCard(
         pendingLeftToUpiApp.value = false
         pendingAutoSubmitted.value = false
         prefs.edit()
-            .putLong(KEY_PENDING_UPI_AMOUNT, amt)
-            .putString(KEY_PENDING_UPI_REF, ref)
-            .putLong(KEY_PENDING_UPI_TS, nowMs)
+            .putLong(pendingAmountPrefKey, amt)
+            .putString(pendingRefPrefKey, ref)
+            .putLong(pendingTsPrefKey, nowMs)
             .apply()
     }
 
@@ -247,15 +265,15 @@ fun UpiQrPaymentCard(
         return true
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(cleanPrefix) {
         val pendingOrderId = prefs.getString(KEY_PENDING_PG_ORDER_ID, "").orEmpty()
         if (pendingOrderId.isNotBlank() && latestOnVerifyPhonePe != null) {
             prefs.edit().remove(KEY_PENDING_PG_ORDER_ID).apply()
             latestOnVerifyPhonePe?.invoke(pendingOrderId)
         }
-        val savedAmount = prefs.getLong(KEY_PENDING_UPI_AMOUNT, 0L)
-        val savedTs = prefs.getLong(KEY_PENDING_UPI_TS, 0L)
-        val savedRef = prefs.getString(KEY_PENDING_UPI_REF, "").orEmpty()
+        val savedAmount = prefs.getLong(pendingAmountPrefKey, 0L)
+        val savedTs = prefs.getLong(pendingTsPrefKey, 0L)
+        val savedRef = prefs.getString(pendingRefPrefKey, "").orEmpty()
         if (savedAmount > 0L && savedTs > 0L) {
             val ageMs = System.currentTimeMillis() - savedTs
             if (ageMs in 2_000L..MAX_PENDING_UPI_AGE_MS && !pendingAutoSubmitted.value) {
@@ -436,7 +454,7 @@ fun UpiQrPaymentCard(
                                 upiId = cleanUpi,
                                 upiName = upiName,
                                 amount = amount,
-                                transactionNote = "Firebattle Wallet $txnRef"
+                                transactionNote = "$cleanNotePrefix $txnRef"
                             )
                             val payIntent = Intent(Intent.ACTION_VIEW, Uri.parse(payUri))
                             try {
@@ -485,7 +503,7 @@ fun UpiQrPaymentCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (amount != null && amount > 0L) {
+                        text = payButtonLabel ?: if (amount != null && amount > 0L) {
                             "Add ₹$amount via UPI App"
                         } else {
                             stringResource(R.string.open_upi_app)

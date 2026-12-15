@@ -154,17 +154,17 @@
           "type": "integer",
           "description": "PRO VIP Pass validity duration in days (7-90)."
         },
-        "offerPassEnabled": {
+        "referPassEnabled": {
           "type": "boolean",
-          "description": "Whether App-Offer 2X Pass is enabled for players."
+          "description": "Whether 2X Refer Pass is enabled for players."
         },
-        "offerPassPrice": {
+        "referPassPrice": {
           "type": "integer",
-          "description": "App-Offer 2X Pass price in INR (19-499)."
+          "description": "2X Refer Pass price in INR (19-499)."
         },
-        "offerPassDays": {
+        "referPassDays": {
           "type": "integer",
-          "description": "App-Offer 2X Pass validity duration in days (7-90)."
+          "description": "2X Refer Pass validity duration in days (7-90)."
         },
         "updatedAt": {
           "type": "string",
@@ -333,22 +333,22 @@
           "type": "string",
           "description": "Latest claimed /passClaims Booyah Pass reward document ID."
         },
-        "offerPassExpiresAt": {
+        "referPassExpiresAt": {
           "type": "string",
           "format": "date-time",
-          "description": "Timestamp until which App-Offer 2X Pass perks are active."
+          "description": "Timestamp until which 2X Refer Pass perks are active."
         },
-        "offerPassCount": {
+        "referPassCount": {
           "type": "integer",
-          "description": "Total App-Offer 2X passes purchased by this player."
+          "description": "Total 2X Refer passes purchased by this player."
         },
-        "offerPassTotalSpent": {
+        "referPassTotalSpent": {
           "type": "integer",
-          "description": "Total INR spent by this player on App-Offer 2X passes."
+          "description": "Total INR spent by this player on 2X Refer passes."
         },
-        "lastOfferPassId": {
+        "lastReferPassId": {
           "type": "string",
-          "description": "Latest purchased /offerPasses document ID."
+          "description": "Latest purchased /referPasses document ID."
         },
         "createdAt": {
           "type": "string",
@@ -540,6 +540,11 @@
           "type": "string",
           "description": "12-digit UPI UTR or transaction reference number."
         },
+        "purpose": {
+          "type": "string",
+          "enum": ["WALLET", "VIP_PASS", "REFER_PASS"],
+          "description": "Payment purpose: WALLET top-up or direct UPI purchase for VIP_PASS / REFER_PASS."
+        },
         "status": {
           "type": "string",
           "enum": ["Pending", "Approved", "Rejected"],
@@ -657,7 +662,11 @@
         },
         "bonusAmount": {
           "type": "integer",
-          "description": "Bonus INR credited to each player."
+          "description": "Base bonus INR credited to the invited player."
+        },
+        "referrerBonus": {
+          "type": "integer",
+          "description": "Bonus INR credited to the referring player (2X when 2X Refer Pass is active)."
         },
         "createdAt": {
           "type": "string",
@@ -812,14 +821,15 @@
     },
     "VipPass": {
       "title": "VipPass",
-      "description": "Immutable PRO VIP Battle Pass membership receipt purchased from player wallet.",
+      "description": "Immutable PRO VIP Battle Pass membership receipt activated by admin after direct UPI verification.",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "description": "Player Firebase Auth UID." },
         "ign": { "type": "string", "description": "Player IGN at purchase time." },
-        "pricePaid": { "type": "integer", "description": "Wallet amount paid in INR for the PRO VIP Pass." },
+        "pricePaid": { "type": "integer", "description": "Direct UPI amount paid in INR for the PRO VIP Pass." },
         "durationDays": { "type": "integer", "description": "Validity duration in days granted by the pass." },
-        "purchasedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of purchase." },
+        "depositId": { "type": "string", "description": "Optional verified UPI deposit request ID." },
+        "purchasedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of activation." },
         "expiresAt": { "type": "string", "format": "date-time", "description": "Timestamp when VIP membership expires." }
       },
       "required": ["userId", "ign", "pricePaid", "durationDays", "purchasedAt", "expiresAt"]
@@ -838,17 +848,18 @@
       },
       "required": ["userId", "track", "tier", "bonusAmount", "xpAtClaim", "createdAt"]
     },
-    "OfferPass": {
-      "title": "OfferPass",
-      "description": "Immutable App-Offer 2X Pass receipt purchased from player wallet.",
+    "ReferPass": {
+      "title": "ReferPass",
+      "description": "Immutable 2X Refer Pass receipt activated by admin after direct UPI verification.",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "description": "Player Firebase Auth UID." },
         "ign": { "type": "string", "description": "Player IGN at purchase time." },
-        "pricePaid": { "type": "integer", "description": "Wallet amount paid in INR for the App-Offer 2X Pass." },
+        "pricePaid": { "type": "integer", "description": "Direct UPI amount paid in INR for the 2X Refer Pass." },
         "durationDays": { "type": "integer", "description": "Validity duration in days granted by the pass." },
-        "purchasedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of purchase." },
-        "expiresAt": { "type": "string", "format": "date-time", "description": "Timestamp when App-Offer 2X Pass expires." }
+        "depositId": { "type": "string", "description": "Optional verified UPI deposit request ID." },
+        "purchasedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of activation." },
+        "expiresAt": { "type": "string", "format": "date-time", "description": "Timestamp when 2X Refer Pass expires." }
       },
       "required": ["userId", "ign", "pricePaid", "durationDays", "purchasedAt", "expiresAt"]
     }
@@ -926,9 +937,9 @@
       "schema": { "$ref": "#/entities/PassClaim" },
       "description": "Claimed Booyah Pass Free and PRO tier rewards keyed by {userId}_{track}_{tier}."
     },
-    "/offerPasses/{passId}": {
-      "schema": { "$ref": "#/entities/OfferPass" },
-      "description": "App-Offer 2X Pass membership receipts purchased by players."
+    "/referPasses/{passId}": {
+      "schema": { "$ref": "#/entities/ReferPass" },
+      "description": "2X Refer Pass membership receipts purchased by players."
     }
   }
 }

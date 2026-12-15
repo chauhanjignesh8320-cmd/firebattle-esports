@@ -135,7 +135,6 @@ fun PlayerHomeArenaSection(
     onOpenArenaFilter: (ArenaFilterSelection) -> Unit,
     onInspectMatch: (TournamentMatch) -> Unit = {},
     onClaimMilestone: (Long) -> Unit = {},
-    onPurchaseVipPass: () -> Unit = {},
     onOpenEarnHub: () -> Unit = {},
     onOpenWallet: () -> Unit,
     onOpenRefer: () -> Unit,

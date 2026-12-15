@@ -16,11 +16,14 @@ import com.example.data.model.LEGACY_GITHUB_PAGES_URL
 import com.example.data.model.LEGACY_VERCEL_URL
 import com.example.data.model.BooyahPassClaim
 import com.example.data.model.BOOYAH_PASS_TIERS
+import com.example.data.model.DEPOSIT_PURPOSE_REFER_PASS
+import com.example.data.model.DEPOSIT_PURPOSE_VIP_PASS
+import com.example.data.model.DEPOSIT_PURPOSE_WALLET
 import com.example.data.model.DepositRequest
 import com.example.data.model.MatchRegistration
 import com.example.data.model.MatchStatus
-import com.example.data.model.OfferPassPurchase
 import com.example.data.model.OwnerPayout
+import com.example.data.model.ReferPassPurchase
 import com.example.data.model.ReferralMilestoneClaim
 import com.example.data.model.ReferralRecord
 import com.example.data.model.TaskClaim
@@ -205,20 +208,20 @@ class FirebattleRepository(
                     } else {
                         parsed.vipPassDays.coerceIn(7L, 90L)
                     }
-                    val resolvedOfferPassEnabled = if (snapshot.exists() && !snapshot.contains("offerPassEnabled")) {
+                    val resolvedReferPassEnabled = if (snapshot.exists() && !snapshot.contains("referPassEnabled")) {
                         true
                     } else {
-                        parsed.offerPassEnabled
+                        parsed.referPassEnabled
                     }
-                    val resolvedOfferPassPrice = if (snapshot.exists() && !snapshot.contains("offerPassPrice")) {
+                    val resolvedReferPassPrice = if (snapshot.exists() && !snapshot.contains("referPassPrice")) {
                         29L
                     } else {
-                        parsed.offerPassPrice.coerceIn(19L, 499L)
+                        parsed.referPassPrice.coerceIn(19L, 499L)
                     }
-                    val resolvedOfferPassDays = if (snapshot.exists() && !snapshot.contains("offerPassDays")) {
+                    val resolvedReferPassDays = if (snapshot.exists() && !snapshot.contains("referPassDays")) {
                         30L
                     } else {
-                        parsed.offerPassDays.coerceIn(7L, 90L)
+                        parsed.referPassDays.coerceIn(7L, 90L)
                     }
                     parsed.copy(
                         appDownloadUrl = resolvedUrl,
@@ -239,9 +242,9 @@ class FirebattleRepository(
                         vipPassEnabled = resolvedVipEnabled,
                         vipPassPrice = resolvedVipPrice,
                         vipPassDays = resolvedVipDays,
-                        offerPassEnabled = resolvedOfferPassEnabled,
-                        offerPassPrice = resolvedOfferPassPrice,
-                        offerPassDays = resolvedOfferPassDays
+                        referPassEnabled = resolvedReferPassEnabled,
+                        referPassPrice = resolvedReferPassPrice,
+                        referPassDays = resolvedReferPassDays
                     )
                 }
                 .catch { error -> handleStreamError(error, OperationType.GET, path, uid) }
@@ -487,13 +490,13 @@ class FirebattleRepository(
         )
     }
 
-    fun observeAllOfferPasses(uid: String): Flow<List<OfferPassPurchase>> = flow {
-        val path = "offerPasses"
+    fun observeAllReferPasses(uid: String): Flow<List<ReferPassPurchase>> = flow {
+        val path = "referPasses"
         emitAll(
-            db.collection("offerPasses")
+            db.collection("referPasses")
                 .snapshots()
                 .map { snapshot ->
-                    snapshot.toObjects(OfferPassPurchase::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    snapshot.toObjects(ReferPassPurchase::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                         .sortedByDescending { it.purchasedAt ?: Timestamp(0, 0) }
                 }
                 .catch { error -> handleStreamError(error, OperationType.LIST, path, uid) }
@@ -774,7 +777,7 @@ class FirebattleRepository(
         }
     }
 
-    suspend fun applyReferralCodeAtomic(profile: UserProfile, rawCode: String): Result<Long> {
+    suspend fun applyReferralCodeAtomic(profile: UserProfile, rawCode: String): Result<Pair<Long, Long>> {
         val cleanCode = rawCode.trim().uppercase()
         val path = "referrals/${profile.userId}"
         return try {
@@ -785,8 +788,8 @@ class FirebattleRepository(
             }
             val trimmedIgn = profile.ign.trim().take(30)
             val cleanIgn = if (trimmedIgn.length < 2) "Player" else trimmedIgn
-            val bonus = applyReferralCodeInternal(uid, cleanIgn, cleanCode)
-            Result.success(bonus)
+            val bonuses = applyReferralCodeInternal(uid, cleanIgn, cleanCode)
+            Result.success(bonuses)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -795,7 +798,11 @@ class FirebattleRepository(
         }
     }
 
-    private suspend fun applyReferralCodeInternal(uid: String, cleanIgn: String, cleanCode: String): Long {
+    private suspend fun applyReferralCodeInternal(
+        uid: String,
+        cleanIgn: String,
+        cleanCode: String
+    ): Pair<Long, Long> {
         return db.runTransaction { tx ->
             val settingsRef = db.collection("settings").document("app")
             val codeRef = db.collection("referralCodes").document(cleanCode)
@@ -816,9 +823,14 @@ class FirebattleRepository(
             }
 
             val referrerRef = db.collection("users").document(referrerUid)
+            val referrerSnap = tx.get(referrerRef)
 
             val bonus = if (settingsSnap.exists()) (settingsSnap.getLong("referralBonus") ?: 10L) else 10L
             if (bonus <= 0L) throw IllegalStateException("Referral rewards are currently paused by the organizer.")
+
+            val referrerPassExpMs = referrerSnap.getTimestamp("referPassExpiresAt")?.toDate()?.time ?: 0L
+            val referrerHasPass = referrerPassExpMs > System.currentTimeMillis() + 5_000L
+            val referrerBonus = if (referrerHasPass) (bonus * 2L).coerceAtMost(2000L) else bonus
 
             val selfWallet = selfSnap.getLong("wallet") ?: 0L
 
@@ -830,15 +842,16 @@ class FirebattleRepository(
                     "referrerUid" to referrerUid,
                     "referrerCode" to cleanCode,
                     "bonusAmount" to bonus,
+                    "referrerBonus" to referrerBonus,
                     "createdAt" to FieldValue.serverTimestamp()
                 )
             )
             tx.update(
                 referrerRef,
                 mapOf(
-                    "wallet" to FieldValue.increment(bonus),
+                    "wallet" to FieldValue.increment(referrerBonus),
                     "referralCount" to FieldValue.increment(1L),
-                    "referralEarnings" to FieldValue.increment(bonus),
+                    "referralEarnings" to FieldValue.increment(referrerBonus),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             )
@@ -851,7 +864,7 @@ class FirebattleRepository(
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             )
-            bonus
+            bonus to referrerBonus
         }.await()
     }
 
@@ -993,6 +1006,90 @@ class FirebattleRepository(
                     "ign" to profile.ign,
                     "amount" to amount,
                     "utr" to cleanUtr,
+                    "purpose" to DEPOSIT_PURPOSE_WALLET,
+                    "status" to "Pending",
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun submitPassUpiDepositRequest(
+        profile: UserProfile,
+        purpose: String,
+        utr: String
+    ): Result<String> {
+        val cleanPurpose = purpose.trim().uppercase()
+        val rawUtr = utr.trim().take(32)
+        val cleanUtr = when {
+            rawUtr.isEmpty() -> {
+                val timePart = System.currentTimeMillis().toString(36).uppercase().takeLast(7)
+                val randPart = (100..999).random().toString()
+                "UPI$timePart$randPart"
+            }
+            rawUtr.length < 6 -> "REF-$rawUtr".padEnd(6, '0')
+            else -> rawUtr
+        }
+        var path = "deposits"
+        return try {
+            val uid = requireUserId()
+            check(uid == profile.userId) { "Signed-in user changed; refusing Pass UPI order." }
+            require(cleanPurpose == DEPOSIT_PURPOSE_VIP_PASS || cleanPurpose == DEPOSIT_PURPOSE_REFER_PASS) {
+                "Invalid Pass payment type."
+            }
+
+            val settingsSnap = db.collection("settings").document("app").get().await()
+            val userSnap = db.collection("users").document(uid).get().await()
+            if (!userSnap.exists()) throw IllegalStateException("Player profile not found.")
+
+            val nowMs = System.currentTimeMillis()
+            val exactPrice = when (cleanPurpose) {
+                DEPOSIT_PURPOSE_VIP_PASS -> {
+                    val enabled = if (settingsSnap.exists()) settingsSnap.getBoolean("vipPassEnabled") ?: true else true
+                    if (!enabled) throw IllegalStateException("PRO VIP Battle Pass is currently paused by Admin.")
+                    val vipMs = userSnap.getTimestamp("vipExpiresAt")?.toDate()?.time ?: 0L
+                    if (vipMs > nowMs) throw IllegalStateException("Your PRO VIP Battle Pass is already active!")
+                    if (settingsSnap.exists()) (settingsSnap.getLong("vipPassPrice") ?: 49L).coerceIn(19L, 999L) else 49L
+                }
+                else -> {
+                    val enabled = if (settingsSnap.exists()) settingsSnap.getBoolean("referPassEnabled") ?: true else true
+                    if (!enabled) throw IllegalStateException("2X Refer Pass is currently paused by Admin.")
+                    val refMs = userSnap.getTimestamp("referPassExpiresAt")?.toDate()?.time ?: 0L
+                    if (refMs > nowMs) throw IllegalStateException("Your 2X Refer Pass is already active!")
+                    if (settingsSnap.exists()) (settingsSnap.getLong("referPassPrice") ?: 29L).coerceIn(19L, 499L) else 29L
+                }
+            }
+
+            val existingPending = db.collection("deposits")
+                .whereEqualTo("userId", uid)
+                .whereEqualTo("status", "Pending")
+                .get()
+                .await()
+            val alreadyPending = existingPending.documents.any { doc ->
+                (doc.getString("purpose") ?: DEPOSIT_PURPOSE_WALLET).trim().uppercase() == cleanPurpose
+            }
+            if (alreadyPending) {
+                val passName = if (cleanPurpose == DEPOSIT_PURPOSE_VIP_PASS) "PRO VIP Pass" else "2X Refer Pass"
+                throw IllegalStateException("Your ₹$exactPrice UPI request for $passName is already pending Admin verification!")
+            }
+
+            val docRef = db.collection("deposits").document()
+            path = docRef.path
+            docRef.set(
+                mapOf(
+                    "userId" to uid,
+                    "phone" to profile.phone,
+                    "ign" to profile.ign,
+                    "amount" to exactPrice,
+                    "utr" to cleanUtr,
+                    "purpose" to cleanPurpose,
                     "status" to "Pending",
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -1136,9 +1233,9 @@ class FirebattleRepository(
                         "vipPassEnabled" to true,
                         "vipPassPrice" to 49L,
                         "vipPassDays" to 30L,
-                        "offerPassEnabled" to true,
-                        "offerPassPrice" to 29L,
-                        "offerPassDays" to 30L,
+                        "referPassEnabled" to true,
+                        "referPassPrice" to 29L,
+                        "referPassDays" to 30L,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
@@ -1529,6 +1626,9 @@ class FirebattleRepository(
             val depRef = db.collection("deposits").document(deposit.id)
             val userRef = db.collection("users").document(deposit.userId)
             val settingsRef = db.collection("settings").document("app")
+            val vipPassRef = db.collection("vipPasses").document()
+            val referPassRef = db.collection("referPasses").document()
+
             val creditedBonus = db.runTransaction { tx ->
                 val settingsSnap = tx.get(settingsRef)
                 val depSnap = tx.get(depRef)
@@ -1536,41 +1636,141 @@ class FirebattleRepository(
                 if (!depSnap.exists()) throw IllegalStateException("Deposit request not found.")
                 if (!userSnap.exists()) throw IllegalStateException("Player account not found.")
                 if (depSnap.getString("status") != "Pending") throw IllegalStateException("Deposit already processed.")
-                val amount = depSnap.getLong("amount") ?: 0L
-                val currentWallet = userSnap.getLong("wallet") ?: 0L
-                val bonusPercent = if (settingsSnap.exists()) {
-                    (settingsSnap.getLong("depositBonusPercent") ?: 0L).coerceIn(0L, 100L)
-                } else {
-                    0L
-                }
-                val minOfferAmount = if (settingsSnap.exists()) {
-                    (settingsSnap.getLong("depositOfferMinAmount") ?: 0L).coerceIn(0L, 100_000L)
-                } else {
-                    0L
-                }
-                val bonusAmount = if (bonusPercent > 0L && amount >= minOfferAmount) {
-                    ((amount * bonusPercent) / 100L).coerceIn(0L, amount)
-                } else {
-                    0L
-                }
-                val updatedWallet = (currentWallet + amount + bonusAmount).coerceAtMost(10_000_000L)
 
-                tx.update(
-                    depRef,
-                    mapOf(
-                        "status" to "Approved",
-                        "bonusAmount" to bonusAmount,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
-                tx.update(
-                    userRef,
-                    mapOf(
-                        "wallet" to updatedWallet,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
-                bonusAmount
+                val amount = depSnap.getLong("amount") ?: 0L
+                val purpose = (depSnap.getString("purpose") ?: DEPOSIT_PURPOSE_WALLET).trim().uppercase()
+                val nowMs = System.currentTimeMillis()
+                val trimmedIgn = (userSnap.getString("ign") ?: deposit.ign).trim().take(30)
+                val cleanIgn = if (trimmedIgn.length < 2) "Player" else trimmedIgn
+
+                when (purpose) {
+                    DEPOSIT_PURPOSE_VIP_PASS -> {
+                        val existingVipMs = userSnap.getTimestamp("vipExpiresAt")?.toDate()?.time ?: 0L
+                        if (existingVipMs > nowMs) {
+                            throw IllegalStateException("Player already has an active PRO VIP Pass.")
+                        }
+                        val durationDays = if (settingsSnap.exists()) {
+                            (settingsSnap.getLong("vipPassDays") ?: 30L).coerceIn(7L, 90L)
+                        } else 30L
+                        val expiresAt = Timestamp(Date(nowMs + durationDays * 86_400_000L))
+                        val prevVipCount = userSnap.getLong("vipPassCount") ?: 0L
+                        val prevVipSpent = userSnap.getLong("vipTotalSpent") ?: 0L
+
+                        tx.update(
+                            depRef,
+                            mapOf(
+                                "status" to "Approved",
+                                "bonusAmount" to 0L,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                        tx.set(
+                            vipPassRef,
+                            mapOf(
+                                "userId" to deposit.userId,
+                                "ign" to cleanIgn,
+                                "pricePaid" to amount,
+                                "durationDays" to durationDays,
+                                "depositId" to deposit.id,
+                                "purchasedAt" to FieldValue.serverTimestamp(),
+                                "expiresAt" to expiresAt
+                            )
+                        )
+                        tx.update(
+                            userRef,
+                            mapOf(
+                                "vipExpiresAt" to expiresAt,
+                                "vipPassCount" to (prevVipCount + 1L),
+                                "vipTotalSpent" to (prevVipSpent + amount),
+                                "lastVipPassId" to vipPassRef.id,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                        0L
+                    }
+
+                    DEPOSIT_PURPOSE_REFER_PASS -> {
+                        val existingRefMs = userSnap.getTimestamp("referPassExpiresAt")?.toDate()?.time ?: 0L
+                        if (existingRefMs > nowMs) {
+                            throw IllegalStateException("Player already has an active 2X Refer Pass.")
+                        }
+                        val durationDays = if (settingsSnap.exists()) {
+                            (settingsSnap.getLong("referPassDays") ?: 30L).coerceIn(7L, 90L)
+                        } else 30L
+                        val expiresAt = Timestamp(Date(nowMs + durationDays * 86_400_000L))
+                        val prevCount = userSnap.getLong("referPassCount") ?: 0L
+                        val prevSpent = userSnap.getLong("referPassTotalSpent") ?: 0L
+
+                        tx.update(
+                            depRef,
+                            mapOf(
+                                "status" to "Approved",
+                                "bonusAmount" to 0L,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                        tx.set(
+                            referPassRef,
+                            mapOf(
+                                "userId" to deposit.userId,
+                                "ign" to cleanIgn,
+                                "pricePaid" to amount,
+                                "durationDays" to durationDays,
+                                "depositId" to deposit.id,
+                                "purchasedAt" to FieldValue.serverTimestamp(),
+                                "expiresAt" to expiresAt
+                            )
+                        )
+                        tx.update(
+                            userRef,
+                            mapOf(
+                                "referPassExpiresAt" to expiresAt,
+                                "referPassCount" to (prevCount + 1L),
+                                "referPassTotalSpent" to (prevSpent + amount),
+                                "lastReferPassId" to referPassRef.id,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                        0L
+                    }
+
+                    else -> {
+                        val currentWallet = userSnap.getLong("wallet") ?: 0L
+                        val bonusPercent = if (settingsSnap.exists()) {
+                            (settingsSnap.getLong("depositBonusPercent") ?: 0L).coerceIn(0L, 100L)
+                        } else {
+                            0L
+                        }
+                        val minOfferAmount = if (settingsSnap.exists()) {
+                            (settingsSnap.getLong("depositOfferMinAmount") ?: 0L).coerceIn(0L, 100_000L)
+                        } else {
+                            0L
+                        }
+                        val bonusAmount = if (bonusPercent > 0L && amount >= minOfferAmount) {
+                            ((amount * bonusPercent) / 100L).coerceIn(0L, amount)
+                        } else {
+                            0L
+                        }
+                        val updatedWallet = (currentWallet + amount + bonusAmount).coerceAtMost(10_000_000L)
+
+                        tx.update(
+                            depRef,
+                            mapOf(
+                                "status" to "Approved",
+                                "bonusAmount" to bonusAmount,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                        tx.update(
+                            userRef,
+                            mapOf(
+                                "wallet" to updatedWallet,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                        bonusAmount
+                    }
+                }
             }.await()
             Result.success(creditedBonus)
         } catch (e: CancellationException) {
@@ -2201,181 +2401,7 @@ class FirebattleRepository(
         }
     }
 
-    suspend fun purchaseVipPassAtomic(profile: UserProfile): Result<VipPassPurchase> {
-        val uid = try {
-            requireUserId()
-        } catch (e: Exception) {
-            return Result.failure(e)
-        }
-        val passRef = db.collection("vipPasses").document()
-        val passId = passRef.id
-        val path = passRef.path
-        return try {
-            check(uid == profile.userId) { "Signed-in user changed; refusing VIP Pass purchase." }
-            val userRef = db.collection("users").document(uid)
-            val settingsRef = db.collection("settings").document("app")
-
-            val purchased = db.runTransaction { tx ->
-                val settingsSnap = tx.get(settingsRef)
-                val userSnap = tx.get(userRef)
-                if (!userSnap.exists()) throw IllegalStateException("Player profile not found.")
-
-                val vipEnabled = if (settingsSnap.exists()) settingsSnap.getBoolean("vipPassEnabled") ?: true else true
-                val pricePaid = if (settingsSnap.exists()) (settingsSnap.getLong("vipPassPrice") ?: 49L).coerceIn(19L, 999L) else 49L
-                val durationDays = if (settingsSnap.exists()) (settingsSnap.getLong("vipPassDays") ?: 30L).coerceIn(7L, 90L) else 30L
-                if (!vipEnabled) throw IllegalStateException("PRO VIP Battle Pass is currently paused by Admin.")
-
-                val nowMs = System.currentTimeMillis()
-                val existingVipMs = userSnap.getTimestamp("vipExpiresAt")?.toDate()?.time ?: 0L
-                if (existingVipMs > nowMs) {
-                    throw IllegalStateException("Your PRO VIP Battle Pass is already active!")
-                }
-
-                val currentWallet = userSnap.getLong("wallet") ?: 0L
-                if (currentWallet < pricePaid) {
-                    throw IllegalStateException("Insufficient wallet balance (₹$currentWallet). Add ₹${pricePaid - currentWallet} in Wallet to unlock PRO VIP!")
-                }
-                val newWallet = currentWallet - pricePaid
-                val currentWinning = (userSnap.getLong("winningBalance") ?: 0L).coerceIn(0L, currentWallet)
-                val clampedWinning = minOf(currentWinning, newWallet)
-                val prevVipCount = userSnap.getLong("vipPassCount") ?: 0L
-                val prevVipSpent = userSnap.getLong("vipTotalSpent") ?: 0L
-                val trimmedIgn = (userSnap.getString("ign") ?: profile.ign).trim().take(30)
-                val cleanIgn = if (trimmedIgn.length < 2) "Player" else trimmedIgn
-
-                val purchasedAt = Timestamp(Date(nowMs))
-                val expiresAt = Timestamp(Date(nowMs + durationDays * 86_400_000L))
-
-                tx.set(
-                    passRef,
-                    mapOf(
-                        "userId" to uid,
-                        "ign" to cleanIgn,
-                        "pricePaid" to pricePaid,
-                        "durationDays" to durationDays,
-                        "purchasedAt" to FieldValue.serverTimestamp(),
-                        "expiresAt" to expiresAt
-                    )
-                )
-                tx.update(
-                    userRef,
-                    mapOf(
-                        "wallet" to newWallet,
-                        "winningBalance" to clampedWinning,
-                        "vipExpiresAt" to expiresAt,
-                        "vipPassCount" to (prevVipCount + 1L),
-                        "vipTotalSpent" to (prevVipSpent + pricePaid),
-                        "lastVipPassId" to passId,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
-
-                VipPassPurchase(
-                    id = passId,
-                    userId = uid,
-                    ign = cleanIgn,
-                    pricePaid = pricePaid,
-                    durationDays = durationDays,
-                    purchasedAt = purchasedAt,
-                    expiresAt = expiresAt
-                )
-            }.await()
-            Result.success(purchased)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, path)
-            Result.failure(e)
-        }
-    }
-
-    suspend fun purchaseOfferPassAtomic(profile: UserProfile): Result<OfferPassPurchase> {
-        val uid = try {
-            requireUserId()
-        } catch (e: Exception) {
-            return Result.failure(e)
-        }
-        val passRef = db.collection("offerPasses").document()
-        val passId = passRef.id
-        val path = passRef.path
-        return try {
-            check(uid == profile.userId) { "Signed-in user changed; refusing App-Offer 2X Pass purchase." }
-            val userRef = db.collection("users").document(uid)
-            val settingsRef = db.collection("settings").document("app")
-
-            val purchased = db.runTransaction { tx ->
-                val settingsSnap = tx.get(settingsRef)
-                val userSnap = tx.get(userRef)
-                if (!userSnap.exists()) throw IllegalStateException("Player profile not found.")
-
-                val passEnabled = if (settingsSnap.exists()) settingsSnap.getBoolean("offerPassEnabled") ?: true else true
-                val pricePaid = if (settingsSnap.exists()) (settingsSnap.getLong("offerPassPrice") ?: 29L).coerceIn(19L, 499L) else 29L
-                val durationDays = if (settingsSnap.exists()) (settingsSnap.getLong("offerPassDays") ?: 30L).coerceIn(7L, 90L) else 30L
-                if (!passEnabled) throw IllegalStateException("App-Offer 2X Pass is currently paused by Admin.")
-
-                val nowMs = System.currentTimeMillis()
-                val existingExpMs = userSnap.getTimestamp("offerPassExpiresAt")?.toDate()?.time ?: 0L
-                if (existingExpMs > nowMs) {
-                    throw IllegalStateException("Your App-Offer 2X Pass is already active!")
-                }
-
-                val currentWallet = userSnap.getLong("wallet") ?: 0L
-                if (currentWallet < pricePaid) {
-                    throw IllegalStateException("Insufficient wallet balance (₹$currentWallet). Add ₹${pricePaid - currentWallet} in Wallet to unlock 2X App Rewards!")
-                }
-                val newWallet = currentWallet - pricePaid
-                val currentWinning = (userSnap.getLong("winningBalance") ?: 0L).coerceIn(0L, currentWallet)
-                val clampedWinning = minOf(currentWinning, newWallet)
-                val prevCount = userSnap.getLong("offerPassCount") ?: 0L
-                val prevSpent = userSnap.getLong("offerPassTotalSpent") ?: 0L
-                val trimmedIgn = (userSnap.getString("ign") ?: profile.ign).trim().take(30)
-                val cleanIgn = if (trimmedIgn.length < 2) "Player" else trimmedIgn
-
-                val purchasedAt = Timestamp(Date(nowMs))
-                val expiresAt = Timestamp(Date(nowMs + durationDays * 86_400_000L))
-
-                tx.set(
-                    passRef,
-                    mapOf(
-                        "userId" to uid,
-                        "ign" to cleanIgn,
-                        "pricePaid" to pricePaid,
-                        "durationDays" to durationDays,
-                        "purchasedAt" to FieldValue.serverTimestamp(),
-                        "expiresAt" to expiresAt
-                    )
-                )
-                tx.update(
-                    userRef,
-                    mapOf(
-                        "wallet" to newWallet,
-                        "winningBalance" to clampedWinning,
-                        "offerPassExpiresAt" to expiresAt,
-                        "offerPassCount" to (prevCount + 1L),
-                        "offerPassTotalSpent" to (prevSpent + pricePaid),
-                        "lastOfferPassId" to passId,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
-
-                OfferPassPurchase(
-                    id = passId,
-                    userId = uid,
-                    ign = cleanIgn,
-                    pricePaid = pricePaid,
-                    durationDays = durationDays,
-                    purchasedAt = purchasedAt,
-                    expiresAt = expiresAt
-                )
-            }.await()
-            Result.success(purchased)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, path)
-            Result.failure(e)
-        }
-    }
+    // Pass activation is exclusively executed atomically via Admin UPI deposit verification (approveDepositAtomic).
 
     suspend fun claimBooyahPassTierAtomic(tier: Long, track: String): Result<Long> {
         val uid = try {
@@ -2493,9 +2519,9 @@ class FirebattleRepository(
         vipPassEnabled: Boolean = true,
         vipPassPrice: Long = 49L,
         vipPassDays: Long = 30L,
-        offerPassEnabled: Boolean = true,
-        offerPassPrice: Long = 29L,
-        offerPassDays: Long = 30L
+        referPassEnabled: Boolean = true,
+        referPassPrice: Long = 29L,
+        referPassDays: Long = 30L
     ): Result<Unit> {
         val cleanUpiId = upiId.trim()
         val cleanUpiName = upiName.trim()
@@ -2565,8 +2591,8 @@ class FirebattleRepository(
             }
             require(vipPassPrice in 19L..999L) { "PRO VIP Pass price must be between ₹19 and ₹999." }
             require(vipPassDays in 7L..90L) { "PRO VIP Pass validity must be between 7 and 90 days." }
-            require(offerPassPrice in 19L..499L) { "App-Offer 2X Pass price must be between ₹19 and ₹499." }
-            require(offerPassDays in 7L..90L) { "App-Offer 2X Pass validity must be between 7 and 90 days." }
+            require(referPassPrice in 19L..499L) { "2X Refer Pass price must be between ₹19 and ₹499." }
+            require(referPassDays in 7L..90L) { "2X Refer Pass validity must be between 7 and 90 days." }
 
             db.collection("settings").document("app").set(
                 mapOf(
@@ -2603,9 +2629,9 @@ class FirebattleRepository(
                     "vipPassEnabled" to vipPassEnabled,
                     "vipPassPrice" to vipPassPrice,
                     "vipPassDays" to vipPassDays,
-                    "offerPassEnabled" to offerPassEnabled,
-                    "offerPassPrice" to offerPassPrice,
-                    "offerPassDays" to offerPassDays,
+                    "referPassEnabled" to referPassEnabled,
+                    "referPassPrice" to referPassPrice,
+                    "referPassDays" to referPassDays,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -2723,18 +2749,13 @@ class FirebattleRepository(
 
             val claimRef = db.collection("taskClaims").document(claimId)
             val taskRef = db.collection("appTasks").document(task.id)
-            val userRef = db.collection("users").document(uid)
             db.runTransaction { tx ->
                 val taskSnap = tx.get(taskRef)
-                val userSnap = tx.get(userRef)
                 if (!taskSnap.exists() || !(taskSnap.getBoolean("active") ?: false)) {
                     throw IllegalStateException("This partner app offer is paused or removed.")
                 }
                 val liveTitle = (taskSnap.getString("title") ?: task.title).take(80)
-                val baseReward = (taskSnap.getLong("rewardBonus") ?: task.rewardBonus).coerceIn(1L, 500L)
-                val offerPassExpMs = userSnap.getTimestamp("offerPassExpiresAt")?.toDate()?.time ?: 0L
-                val hasOfferPass = offerPassExpMs > System.currentTimeMillis() + 5_000L
-                val liveReward = if (hasOfferPass) (baseReward * 2L).coerceAtMost(1000L) else baseReward
+                val liveReward = (taskSnap.getLong("rewardBonus") ?: task.rewardBonus).coerceIn(1L, 500L)
                 val existingSnap = tx.get(claimRef)
 
                 if (!existingSnap.exists()) {
@@ -2807,7 +2828,7 @@ class FirebattleRepository(
                     throw IllegalStateException("Task claim already processed.")
                 }
 
-                val rewardBonus = (claimSnap.getLong("rewardBonus") ?: claim.rewardBonus).coerceIn(1L, 1000L)
+                val rewardBonus = (claimSnap.getLong("rewardBonus") ?: claim.rewardBonus).coerceIn(1L, 500L)
                 val currentWallet = userSnap.getLong("wallet") ?: 0L
                 val updatedWallet = (currentWallet + rewardBonus).coerceAtMost(10_000_000L)
 

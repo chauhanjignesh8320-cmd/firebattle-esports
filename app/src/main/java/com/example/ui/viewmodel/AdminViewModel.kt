@@ -14,8 +14,8 @@ import com.example.data.model.DailyBonusState
 import com.example.data.model.DepositRequest
 import com.example.data.model.MatchRegistration
 import com.example.data.model.MatchStatus
-import com.example.data.model.OfferPassPurchase
 import com.example.data.model.OwnerPayout
+import com.example.data.model.ReferPassPurchase
 import com.example.data.model.TaskClaim
 import com.example.data.model.TournamentMatch
 import com.example.data.model.UiState
@@ -79,9 +79,9 @@ data class AdminSettingsDraft(
     val vipPassEnabled: Boolean = true,
     val vipPassPriceText: String = "49",
     val vipPassDaysText: String = "30",
-    val offerPassEnabled: Boolean = true,
-    val offerPassPriceText: String = "29",
-    val offerPassDaysText: String = "30"
+    val referPassEnabled: Boolean = true,
+    val referPassPriceText: String = "29",
+    val referPassDaysText: String = "30"
 )
 
 class AdminViewModel(
@@ -190,8 +190,8 @@ class AdminViewModel(
         .toUiState("vip passes")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
 
-    val allOfferPassesState: StateFlow<UiState<List<OfferPassPurchase>>> = repository.observeAllOfferPasses(currentUserId)
-        .toUiState("offer passes")
+    val allReferPassesState: StateFlow<UiState<List<ReferPassPurchase>>> = repository.observeAllReferPasses(currentUserId)
+        .toUiState("refer passes")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
 
     fun createMatch(
@@ -385,10 +385,15 @@ class AdminViewModel(
                 val result = repository.approveDepositAtomic(deposit)
                 result.fold(
                     onSuccess = { bonus ->
-                        val msg = if (bonus > 0L) {
-                            "₹${deposit.amount} + ₹$bonus Offer Bonus = ₹${deposit.amount + bonus} credited to ${deposit.ign}!"
-                        } else {
-                            "₹${deposit.amount} credited to ${deposit.ign}!"
+                        val msg = when {
+                            deposit.isVipPassOrder ->
+                                "👑 PRO VIP Pass activated for ${deposit.ign} (₹${deposit.amount} UPI verified)!"
+                            deposit.isReferPassOrder ->
+                                "⚡ 2X Refer Pass activated for ${deposit.ign} (₹${deposit.amount} UPI verified)!"
+                            bonus > 0L ->
+                                "₹${deposit.amount} + ₹$bonus Offer Bonus = ₹${deposit.amount + bonus} credited to ${deposit.ign}!"
+                            else ->
+                                "₹${deposit.amount} credited to ${deposit.ign}!"
                         }
                         _events.tryEmit(msg)
                     },
@@ -474,8 +479,8 @@ class AdminViewModel(
         val spinMax = draft.spinMaxRewardText.trim().ifEmpty { "10" }.toLongOrNull()
         val vipPrice = draft.vipPassPriceText.trim().ifEmpty { "49" }.toLongOrNull()
         val vipDays = draft.vipPassDaysText.trim().ifEmpty { "30" }.toLongOrNull()
-        val offerPassPrice = draft.offerPassPriceText.trim().ifEmpty { "29" }.toLongOrNull()
-        val offerPassDays = draft.offerPassDaysText.trim().ifEmpty { "30" }.toLongOrNull()
+        val referPassPrice = draft.referPassPriceText.trim().ifEmpty { "29" }.toLongOrNull()
+        val referPassDays = draft.referPassDaysText.trim().ifEmpty { "30" }.toLongOrNull()
         if (bonus == null) {
             _events.tryEmit("Enter a valid numeric referral bonus (₹0 - ₹1000).")
             return
@@ -532,12 +537,12 @@ class AdminViewModel(
             _events.tryEmit("PRO VIP Pass validity must be between 7 and 90 days.")
             return
         }
-        if (offerPassPrice == null || offerPassPrice !in 19L..499L) {
-            _events.tryEmit("App-Offer 2X Pass price must be between ₹19 and ₹499.")
+        if (referPassPrice == null || referPassPrice !in 19L..499L) {
+            _events.tryEmit("2X Refer Pass price must be between ₹19 and ₹499.")
             return
         }
-        if (offerPassDays == null || offerPassDays !in 7L..90L) {
-            _events.tryEmit("App-Offer 2X Pass validity must be between 7 and 90 days.")
+        if (referPassDays == null || referPassDays !in 7L..90L) {
+            _events.tryEmit("2X Refer Pass validity must be between 7 and 90 days.")
             return
         }
         runAction("Settings saved to Firestore!") {
@@ -575,9 +580,9 @@ class AdminViewModel(
                 vipPassEnabled = draft.vipPassEnabled,
                 vipPassPrice = vipPrice,
                 vipPassDays = vipDays,
-                offerPassEnabled = draft.offerPassEnabled,
-                offerPassPrice = offerPassPrice,
-                offerPassDays = offerPassDays
+                referPassEnabled = draft.referPassEnabled,
+                referPassPrice = referPassPrice,
+                referPassDays = referPassDays
             )
         }
     }

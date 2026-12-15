@@ -61,6 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.AppSettings
+import com.example.data.model.DepositRequest
 import com.example.data.model.ReferralMilestoneClaim
 import com.example.data.model.ReferralRecord
 import com.example.data.model.SQUAD_MILESTONE_TIERS
@@ -70,6 +71,7 @@ import com.example.data.model.buildReferralInviteLink
 import com.example.data.model.extractReferralCodeFromInput
 import com.example.ui.components.EmptyArenaState
 import com.example.ui.components.ErrorBannerCard
+import com.example.ui.components.Refer2xPassCard
 import com.example.ui.components.StatTile
 import com.example.ui.components.formatTimestampShort
 import com.example.ui.theme.ArenaObsidian
@@ -93,11 +95,13 @@ fun ReferEarnSection(
     settingsState: UiState<AppSettings>,
     referralsState: UiState<List<ReferralRecord>>,
     milestoneClaimsState: UiState<List<ReferralMilestoneClaim>> = UiState.Success(emptyList()),
+    pendingReferDeposit: DepositRequest? = null,
     initialReferralCode: String = "",
     referralDeepLinkTrigger: Int = 0,
     isBusy: Boolean,
     onApplyReferralCode: (code: String, onSuccess: () -> Unit) -> Unit,
     onClaimMilestone: (Long) -> Unit = {},
+    onSubmitPassUpi: (purpose: String, utr: String, onSuccess: () -> Unit) -> Unit = { _, _, _ -> },
     onCopyFeedback: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -105,6 +109,8 @@ fun ReferEarnSection(
     val clipboard = LocalClipboardManager.current
     val settings = (settingsState as? UiState.Success)?.data ?: AppSettings()
     val bonus = settings.referralBonus
+    val hasReferPass = profile.hasReferPassActive()
+    val effectiveReferReward = profile.effectiveReferrerReward(bonus)
     val inviteLink = remember(settings.appDownloadUrl, profile.referralCode) {
         buildReferralInviteLink(settings.appDownloadUrl, profile.referralCode)
     }
@@ -186,10 +192,10 @@ fun ReferEarnSection(
                         }
 
                         Text(
-                            text = if (bonus > 0L) {
-                                "Invite Friends & Earn ₹$bonus Each"
-                            } else {
-                                "Referral Program Currently Paused"
+                            text = when {
+                                bonus <= 0L -> "Referral Program Currently Paused"
+                                hasReferPass -> "2X Refer Pass Active • Earn ₹$effectiveReferReward / Invite!"
+                                else -> "Invite Friends & Earn ₹$bonus Each"
                             },
                             style = MaterialTheme.typography.headlineSmall,
                             color = TextPrimary,
@@ -197,10 +203,13 @@ fun ReferEarnSection(
                         )
 
                         Text(
-                            text = if (bonus > 0L) {
-                                "Share your app link & code with your Free Fire MAX & BGMI squad. When a friend downloads & applies your code, both wallets get ₹$bonus!"
-                            } else {
-                                "The tournament organizer has temporarily paused referral rewards. Your past earnings remain safely in your wallet."
+                            text = when {
+                                bonus <= 0L ->
+                                    "The tournament organizer has temporarily paused referral rewards. Your past earnings remain safely in your wallet."
+                                hasReferPass ->
+                                    "Share your app link & code with your squad. Every friend who joins gets ₹$bonus and YOUR wallet gets ₹$effectiveReferReward (2X)!"
+                                else ->
+                                    "Share your app link & code with your Free Fire MAX & BGMI squad. When a friend downloads & applies your code, both wallets get ₹$bonus!"
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = TextSecondary
@@ -225,6 +234,19 @@ fun ReferEarnSection(
                         }
                     }
                 }
+            }
+        }
+
+        if (settings.hasReferPassEnabled || hasReferPass) {
+            item {
+                Refer2xPassCard(
+                    profile = profile,
+                    settings = settings,
+                    pendingReferDeposit = pendingReferDeposit,
+                    isBusy = isBusy,
+                    onSubmitPassUpi = onSubmitPassUpi,
+                    onFeedback = onCopyFeedback
+                )
             }
         }
 
@@ -800,15 +822,17 @@ fun ReferEarnSection(
                                         color = TextSecondary
                                     )
                                 }
+                                val earnedAmt = rec.resolvedReferrerBonus
+                                val is2x = rec.referrerBonus > rec.bonusAmount
                                 Surface(
-                                    color = EmeraldWinContainer,
+                                    color = if (is2x) CoinGold.copy(alpha = 0.16f) else EmeraldWinContainer,
                                     shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, EmeraldWin.copy(alpha = 0.4f))
+                                    border = BorderStroke(1.dp, (if (is2x) CoinGold else EmeraldWin).copy(alpha = 0.45f))
                                 ) {
                                     Text(
-                                        text = "+₹${rec.bonusAmount}",
+                                        text = if (is2x) "+₹$earnedAmt (2X)" else "+₹$earnedAmt",
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = EmeraldWin,
+                                        color = if (is2x) CoinGold else EmeraldWin,
                                         fontWeight = FontWeight.ExtraBold,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                     )
