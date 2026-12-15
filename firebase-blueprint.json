@@ -154,6 +154,18 @@
           "type": "integer",
           "description": "PRO VIP Pass validity duration in days (7-90)."
         },
+        "offerPassEnabled": {
+          "type": "boolean",
+          "description": "Whether App-Offer 2X Pass is enabled for players."
+        },
+        "offerPassPrice": {
+          "type": "integer",
+          "description": "App-Offer 2X Pass price in INR (19-499)."
+        },
+        "offerPassDays": {
+          "type": "integer",
+          "description": "App-Offer 2X Pass validity duration in days (7-90)."
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time",
@@ -320,6 +332,23 @@
         "lastPassClaimId": {
           "type": "string",
           "description": "Latest claimed /passClaims Booyah Pass reward document ID."
+        },
+        "offerPassExpiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp until which App-Offer 2X Pass perks are active."
+        },
+        "offerPassCount": {
+          "type": "integer",
+          "description": "Total App-Offer 2X passes purchased by this player."
+        },
+        "offerPassTotalSpent": {
+          "type": "integer",
+          "description": "Total INR spent by this player on App-Offer 2X passes."
+        },
+        "lastOfferPassId": {
+          "type": "string",
+          "description": "Latest purchased /offerPasses document ID."
         },
         "createdAt": {
           "type": "string",
@@ -808,6 +837,20 @@
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of tier claim." }
       },
       "required": ["userId", "track", "tier", "bonusAmount", "xpAtClaim", "createdAt"]
+    },
+    "OfferPass": {
+      "title": "OfferPass",
+      "description": "Immutable App-Offer 2X Pass receipt purchased from player wallet.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Player Firebase Auth UID." },
+        "ign": { "type": "string", "description": "Player IGN at purchase time." },
+        "pricePaid": { "type": "integer", "description": "Wallet amount paid in INR for the App-Offer 2X Pass." },
+        "durationDays": { "type": "integer", "description": "Validity duration in days granted by the pass." },
+        "purchasedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of purchase." },
+        "expiresAt": { "type": "string", "format": "date-time", "description": "Timestamp when App-Offer 2X Pass expires." }
+      },
+      "required": ["userId", "ign", "pricePaid", "durationDays", "purchasedAt", "expiresAt"]
     }
   },
   "firestore": {
@@ -882,6 +925,10 @@
     "/passClaims/{claimId}": {
       "schema": { "$ref": "#/entities/PassClaim" },
       "description": "Claimed Booyah Pass Free and PRO tier rewards keyed by {userId}_{track}_{tier}."
+    },
+    "/offerPasses/{passId}": {
+      "schema": { "$ref": "#/entities/OfferPass" },
+      "description": "App-Offer 2X Pass membership receipts purchased by players."
     }
   }
 }

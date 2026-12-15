@@ -19,6 +19,7 @@ import com.example.data.model.BOOYAH_PASS_TIERS
 import com.example.data.model.DepositRequest
 import com.example.data.model.MatchRegistration
 import com.example.data.model.MatchStatus
+import com.example.data.model.OfferPassPurchase
 import com.example.data.model.OwnerPayout
 import com.example.data.model.ReferralMilestoneClaim
 import com.example.data.model.ReferralRecord
@@ -204,6 +205,21 @@ class FirebattleRepository(
                     } else {
                         parsed.vipPassDays.coerceIn(7L, 90L)
                     }
+                    val resolvedOfferPassEnabled = if (snapshot.exists() && !snapshot.contains("offerPassEnabled")) {
+                        true
+                    } else {
+                        parsed.offerPassEnabled
+                    }
+                    val resolvedOfferPassPrice = if (snapshot.exists() && !snapshot.contains("offerPassPrice")) {
+                        29L
+                    } else {
+                        parsed.offerPassPrice.coerceIn(19L, 499L)
+                    }
+                    val resolvedOfferPassDays = if (snapshot.exists() && !snapshot.contains("offerPassDays")) {
+                        30L
+                    } else {
+                        parsed.offerPassDays.coerceIn(7L, 90L)
+                    }
                     parsed.copy(
                         appDownloadUrl = resolvedUrl,
                         withdrawalFeePercent = resolvedFee,
@@ -222,7 +238,10 @@ class FirebattleRepository(
                         offerwallUrl = resolvedOfferwallUrl,
                         vipPassEnabled = resolvedVipEnabled,
                         vipPassPrice = resolvedVipPrice,
-                        vipPassDays = resolvedVipDays
+                        vipPassDays = resolvedVipDays,
+                        offerPassEnabled = resolvedOfferPassEnabled,
+                        offerPassPrice = resolvedOfferPassPrice,
+                        offerPassDays = resolvedOfferPassDays
                     )
                 }
                 .catch { error -> handleStreamError(error, OperationType.GET, path, uid) }
@@ -462,6 +481,19 @@ class FirebattleRepository(
                 .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(VipPassPurchase::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.purchasedAt ?: Timestamp(0, 0) }
+                }
+                .catch { error -> handleStreamError(error, OperationType.LIST, path, uid) }
+        )
+    }
+
+    fun observeAllOfferPasses(uid: String): Flow<List<OfferPassPurchase>> = flow {
+        val path = "offerPasses"
+        emitAll(
+            db.collection("offerPasses")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(OfferPassPurchase::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                         .sortedByDescending { it.purchasedAt ?: Timestamp(0, 0) }
                 }
                 .catch { error -> handleStreamError(error, OperationType.LIST, path, uid) }
@@ -1104,6 +1136,9 @@ class FirebattleRepository(
                         "vipPassEnabled" to true,
                         "vipPassPrice" to 49L,
                         "vipPassDays" to 30L,
+                        "offerPassEnabled" to true,
+                        "offerPassPrice" to 29L,
+                        "offerPassDays" to 30L,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
@@ -2254,6 +2289,94 @@ class FirebattleRepository(
         }
     }
 
+    suspend fun purchaseOfferPassAtomic(profile: UserProfile): Result<OfferPassPurchase> {
+        val uid = try {
+            requireUserId()
+        } catch (e: Exception) {
+            return Result.failure(e)
+        }
+        val passRef = db.collection("offerPasses").document()
+        val passId = passRef.id
+        val path = passRef.path
+        return try {
+            check(uid == profile.userId) { "Signed-in user changed; refusing App-Offer 2X Pass purchase." }
+            val userRef = db.collection("users").document(uid)
+            val settingsRef = db.collection("settings").document("app")
+
+            val purchased = db.runTransaction { tx ->
+                val settingsSnap = tx.get(settingsRef)
+                val userSnap = tx.get(userRef)
+                if (!userSnap.exists()) throw IllegalStateException("Player profile not found.")
+
+                val passEnabled = if (settingsSnap.exists()) settingsSnap.getBoolean("offerPassEnabled") ?: true else true
+                val pricePaid = if (settingsSnap.exists()) (settingsSnap.getLong("offerPassPrice") ?: 29L).coerceIn(19L, 499L) else 29L
+                val durationDays = if (settingsSnap.exists()) (settingsSnap.getLong("offerPassDays") ?: 30L).coerceIn(7L, 90L) else 30L
+                if (!passEnabled) throw IllegalStateException("App-Offer 2X Pass is currently paused by Admin.")
+
+                val nowMs = System.currentTimeMillis()
+                val existingExpMs = userSnap.getTimestamp("offerPassExpiresAt")?.toDate()?.time ?: 0L
+                if (existingExpMs > nowMs) {
+                    throw IllegalStateException("Your App-Offer 2X Pass is already active!")
+                }
+
+                val currentWallet = userSnap.getLong("wallet") ?: 0L
+                if (currentWallet < pricePaid) {
+                    throw IllegalStateException("Insufficient wallet balance (₹$currentWallet). Add ₹${pricePaid - currentWallet} in Wallet to unlock 2X App Rewards!")
+                }
+                val newWallet = currentWallet - pricePaid
+                val currentWinning = (userSnap.getLong("winningBalance") ?: 0L).coerceIn(0L, currentWallet)
+                val clampedWinning = minOf(currentWinning, newWallet)
+                val prevCount = userSnap.getLong("offerPassCount") ?: 0L
+                val prevSpent = userSnap.getLong("offerPassTotalSpent") ?: 0L
+                val trimmedIgn = (userSnap.getString("ign") ?: profile.ign).trim().take(30)
+                val cleanIgn = if (trimmedIgn.length < 2) "Player" else trimmedIgn
+
+                val purchasedAt = Timestamp(Date(nowMs))
+                val expiresAt = Timestamp(Date(nowMs + durationDays * 86_400_000L))
+
+                tx.set(
+                    passRef,
+                    mapOf(
+                        "userId" to uid,
+                        "ign" to cleanIgn,
+                        "pricePaid" to pricePaid,
+                        "durationDays" to durationDays,
+                        "purchasedAt" to FieldValue.serverTimestamp(),
+                        "expiresAt" to expiresAt
+                    )
+                )
+                tx.update(
+                    userRef,
+                    mapOf(
+                        "wallet" to newWallet,
+                        "winningBalance" to clampedWinning,
+                        "offerPassExpiresAt" to expiresAt,
+                        "offerPassCount" to (prevCount + 1L),
+                        "offerPassTotalSpent" to (prevSpent + pricePaid),
+                        "lastOfferPassId" to passId,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+
+                OfferPassPurchase(
+                    id = passId,
+                    userId = uid,
+                    ign = cleanIgn,
+                    pricePaid = pricePaid,
+                    durationDays = durationDays,
+                    purchasedAt = purchasedAt,
+                    expiresAt = expiresAt
+                )
+            }.await()
+            Result.success(purchased)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun claimBooyahPassTierAtomic(tier: Long, track: String): Result<Long> {
         val uid = try {
             requireUserId()
@@ -2369,7 +2492,10 @@ class FirebattleRepository(
         offerwallUrl: String = "",
         vipPassEnabled: Boolean = true,
         vipPassPrice: Long = 49L,
-        vipPassDays: Long = 30L
+        vipPassDays: Long = 30L,
+        offerPassEnabled: Boolean = true,
+        offerPassPrice: Long = 29L,
+        offerPassDays: Long = 30L
     ): Result<Unit> {
         val cleanUpiId = upiId.trim()
         val cleanUpiName = upiName.trim()
@@ -2439,6 +2565,8 @@ class FirebattleRepository(
             }
             require(vipPassPrice in 19L..999L) { "PRO VIP Pass price must be between ₹19 and ₹999." }
             require(vipPassDays in 7L..90L) { "PRO VIP Pass validity must be between 7 and 90 days." }
+            require(offerPassPrice in 19L..499L) { "App-Offer 2X Pass price must be between ₹19 and ₹499." }
+            require(offerPassDays in 7L..90L) { "App-Offer 2X Pass validity must be between 7 and 90 days." }
 
             db.collection("settings").document("app").set(
                 mapOf(
@@ -2475,6 +2603,9 @@ class FirebattleRepository(
                     "vipPassEnabled" to vipPassEnabled,
                     "vipPassPrice" to vipPassPrice,
                     "vipPassDays" to vipPassDays,
+                    "offerPassEnabled" to offerPassEnabled,
+                    "offerPassPrice" to offerPassPrice,
+                    "offerPassDays" to offerPassDays,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -2592,13 +2723,18 @@ class FirebattleRepository(
 
             val claimRef = db.collection("taskClaims").document(claimId)
             val taskRef = db.collection("appTasks").document(task.id)
+            val userRef = db.collection("users").document(uid)
             db.runTransaction { tx ->
                 val taskSnap = tx.get(taskRef)
+                val userSnap = tx.get(userRef)
                 if (!taskSnap.exists() || !(taskSnap.getBoolean("active") ?: false)) {
                     throw IllegalStateException("This partner app offer is paused or removed.")
                 }
                 val liveTitle = (taskSnap.getString("title") ?: task.title).take(80)
-                val liveReward = (taskSnap.getLong("rewardBonus") ?: task.rewardBonus).coerceIn(1L, 500L)
+                val baseReward = (taskSnap.getLong("rewardBonus") ?: task.rewardBonus).coerceIn(1L, 500L)
+                val offerPassExpMs = userSnap.getTimestamp("offerPassExpiresAt")?.toDate()?.time ?: 0L
+                val hasOfferPass = offerPassExpMs > System.currentTimeMillis() + 5_000L
+                val liveReward = if (hasOfferPass) (baseReward * 2L).coerceAtMost(1000L) else baseReward
                 val existingSnap = tx.get(claimRef)
 
                 if (!existingSnap.exists()) {
@@ -2671,7 +2807,7 @@ class FirebattleRepository(
                     throw IllegalStateException("Task claim already processed.")
                 }
 
-                val rewardBonus = (claimSnap.getLong("rewardBonus") ?: claim.rewardBonus).coerceIn(1L, 500L)
+                val rewardBonus = (claimSnap.getLong("rewardBonus") ?: claim.rewardBonus).coerceIn(1L, 1000L)
                 val currentWallet = userSnap.getLong("wallet") ?: 0L
                 val updatedWallet = (currentWallet + rewardBonus).coerceAtMost(10_000_000L)
 

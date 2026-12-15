@@ -169,10 +169,15 @@ data class AppSettings(
     val vipPassEnabled: Boolean = true,
     val vipPassPrice: Long = 49L,
     val vipPassDays: Long = 30L,
+    val offerPassEnabled: Boolean = true,
+    val offerPassPrice: Long = 29L,
+    val offerPassDays: Long = 30L,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     val hasVipPassEnabled: Boolean
         get() = vipPassEnabled && vipPassPrice in 19L..999L && vipPassDays in 7L..90L
+    val hasOfferPassEnabled: Boolean
+        get() = offerPassEnabled && offerPassPrice in 19L..499L && offerPassDays in 7L..90L
     val hasActiveDepositOffer: Boolean
         get() = depositBonusPercent in 1L..100L
 
@@ -253,6 +258,10 @@ data class UserProfile(
     val vipTotalSpent: Long = 0L,
     val lastVipPassId: String = "",
     val lastPassClaimId: String = "",
+    val offerPassExpiresAt: Timestamp? = null,
+    val offerPassCount: Long = 0L,
+    val offerPassTotalSpent: Long = 0L,
+    val lastOfferPassId: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -265,6 +274,22 @@ data class UserProfile(
         val expMs = vipExpiresAt?.toDate()?.time ?: return 0L
         if (expMs <= nowMillis) return 0L
         return ((expMs - nowMillis) + 86_399_999L) / 86_400_000L
+    }
+
+    fun hasOfferPassActive(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        val expMs = offerPassExpiresAt?.toDate()?.time ?: return false
+        return expMs > nowMillis
+    }
+
+    fun offerPassDaysRemaining(nowMillis: Long = System.currentTimeMillis()): Long {
+        val expMs = offerPassExpiresAt?.toDate()?.time ?: return 0L
+        if (expMs <= nowMillis) return 0L
+        return ((expMs - nowMillis) + 86_399_999L) / 86_400_000L
+    }
+
+    fun effectiveTaskReward(baseReward: Long, nowMillis: Long = System.currentTimeMillis()): Long {
+        val safeBase = baseReward.coerceIn(1L, 500L)
+        return if (hasOfferPassActive(nowMillis)) (safeBase * 2L).coerceAtMost(1000L) else safeBase
     }
 
     fun effectiveWithdrawalFeePercent(baseFeePercent: Long): Long =
@@ -638,6 +663,18 @@ data class TaskClaim(
 @Keep
 @IgnoreExtraProperties
 data class VipPassPurchase(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val ign: String = "",
+    val pricePaid: Long = 0L,
+    val durationDays: Long = 30L,
+    val purchasedAt: Timestamp? = null,
+    val expiresAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class OfferPassPurchase(
     @DocumentId val id: String = "",
     val userId: String = "",
     val ign: String = "",

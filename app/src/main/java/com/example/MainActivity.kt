@@ -668,6 +668,7 @@ private fun AuthenticatedArenaShell(
                             val allAdRewardStates by adminViewModel.allAdRewardStates.collectAsStateWithLifecycle()
                             val allDailyBonusStates by adminViewModel.allDailyBonusStates.collectAsStateWithLifecycle()
                             val allVipPasses by adminViewModel.allVipPassesState.collectAsStateWithLifecycle()
+                            val allOfferPasses by adminViewModel.allOfferPassesState.collectAsStateWithLifecycle()
                             val adminBusy by adminViewModel.isBusy.collectAsStateWithLifecycle()
 
                             var savedAutoSchedule by remember {
@@ -689,6 +690,7 @@ private fun AuthenticatedArenaShell(
                                 adRewardStatesState = allAdRewardStates,
                                 dailyBonusStatesState = allDailyBonusStates,
                                 allVipPassesState = allVipPasses,
+                                allOfferPassesState = allOfferPasses,
                                 isBusy = adminBusy,
                                 openDepositsTrigger = adminDepositsTabTrigger,
                                 autoSchedule = savedAutoSchedule,
@@ -854,6 +856,9 @@ private fun AuthenticatedArenaShell(
                                 },
                                 onPurchaseVipPass = {
                                     playerViewModel.purchaseVipPass(profile)
+                                },
+                                onPurchaseOfferPass = {
+                                    playerViewModel.purchaseOfferPass(profile)
                                 },
                                 onClaimPassTier = { tier, track ->
                                     playerViewModel.claimBooyahPassTier(tier, track)

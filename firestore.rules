@@ -66,7 +66,10 @@ service cloud.firestore {
              (!('offerwallUrl' in data) || (data.offerwallUrl is string && data.offerwallUrl.size() <= 350 && (data.offerwallUrl == '' || data.offerwallUrl.matches('^https?://.*')))) &&
              (!('vipPassEnabled' in data) || data.vipPassEnabled is bool) &&
              (!('vipPassPrice' in data) || (data.vipPassPrice is int && data.vipPassPrice >= 19 && data.vipPassPrice <= 999)) &&
-             (!('vipPassDays' in data) || (data.vipPassDays is int && data.vipPassDays >= 7 && data.vipPassDays <= 90));
+             (!('vipPassDays' in data) || (data.vipPassDays is int && data.vipPassDays >= 7 && data.vipPassDays <= 90)) &&
+             (!('offerPassEnabled' in data) || data.offerPassEnabled is bool) &&
+             (!('offerPassPrice' in data) || (data.offerPassPrice is int && data.offerPassPrice >= 19 && data.offerPassPrice <= 499)) &&
+             (!('offerPassDays' in data) || (data.offerPassDays is int && data.offerPassDays >= 7 && data.offerPassDays <= 90));
     }
 
     function isValidUserProfile(data) {
@@ -87,7 +90,11 @@ service cloud.firestore {
              (!('vipPassCount' in data) || (data.vipPassCount is int && data.vipPassCount >= 0 && data.vipPassCount <= 100000)) &&
              (!('vipTotalSpent' in data) || (data.vipTotalSpent is int && data.vipTotalSpent >= 0 && data.vipTotalSpent <= 10000000)) &&
              (!('lastVipPassId' in data) || isValidId(data.lastVipPassId)) &&
-             (!('lastPassClaimId' in data) || isValidId(data.lastPassClaimId));
+             (!('lastPassClaimId' in data) || isValidId(data.lastPassClaimId)) &&
+             (!('offerPassExpiresAt' in data) || data.offerPassExpiresAt is timestamp) &&
+             (!('offerPassCount' in data) || (data.offerPassCount is int && data.offerPassCount >= 0 && data.offerPassCount <= 100000)) &&
+             (!('offerPassTotalSpent' in data) || (data.offerPassTotalSpent is int && data.offerPassTotalSpent >= 0 && data.offerPassTotalSpent <= 10000000)) &&
+             (!('lastOfferPassId' in data) || isValidId(data.lastOfferPassId));
     }
 
     function isValidMatch(data) {
@@ -180,7 +187,7 @@ service cloud.firestore {
              data.ign is string && data.ign.size() >= 2 && data.ign.size() <= 30 &&
              data.phone is string && data.phone.matches('^[0-9]{10}$') &&
              data.taskTitle is string && data.taskTitle.size() >= 2 && data.taskTitle.size() <= 80 &&
-             data.rewardBonus is int && data.rewardBonus >= 1 && data.rewardBonus <= 500 &&
+             data.rewardBonus is int && data.rewardBonus >= 1 && data.rewardBonus <= 1000 &&
              data.proofText is string && data.proofText.size() >= 3 && data.proofText.size() <= 120 &&
              (data.status == 'Pending' || data.status == 'Approved' || data.status == 'Rejected') &&
              (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 100));
@@ -520,6 +527,45 @@ service cloud.firestore {
              incoming().vipTotalSpent == existing().get('vipTotalSpent', 0) + passAfter.pricePaid;
     }
 
+    function isUserOfferPassActive(userId) {
+      let userPath = /databases/$(database)/documents/users/$(userId);
+      return exists(userPath) &&
+             'offerPassExpiresAt' in get(userPath).data &&
+             get(userPath).data.offerPassExpiresAt is timestamp &&
+             get(userPath).data.offerPassExpiresAt > request.time;
+    }
+
+    function isValidOfferPass(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.ign is string && data.ign.size() >= 2 && data.ign.size() <= 30 &&
+             data.pricePaid is int && data.pricePaid >= 19 && data.pricePaid <= 499 &&
+             data.durationDays is int && data.durationDays >= 7 && data.durationDays <= 90 &&
+             data.purchasedAt is timestamp &&
+             data.expiresAt is timestamp;
+    }
+
+    function isValidOfferPassPurchaseUserUpdate(userId) {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['wallet', 'winningBalance', 'offerPassExpiresAt', 'offerPassCount', 'offerPassTotalSpent', 'lastOfferPassId', 'updatedAt']) &&
+             'lastOfferPassId' in incoming() &&
+             isValidId(incoming().lastOfferPassId) &&
+             !exists(/databases/$(database)/documents/offerPasses/$(incoming().lastOfferPassId)) &&
+             existsAfter(/databases/$(database)/documents/offerPasses/$(incoming().lastOfferPassId)) &&
+             isValidOfferPassPurchaseUserPayload(userId, getAfter(/databases/$(database)/documents/offerPasses/$(incoming().lastOfferPassId)).data);
+    }
+
+    function isValidOfferPassPurchaseUserPayload(userId, passAfter) {
+      let clampedWinning = existing().get('winningBalance', 0) <= incoming().wallet
+                           ? existing().get('winningBalance', 0)
+                           : incoming().wallet;
+      return passAfter.userId == userId &&
+             incoming().wallet == existing().wallet - passAfter.pricePaid &&
+             incoming().wallet >= 0 &&
+             incoming().get('winningBalance', 0) == clampedWinning &&
+             incoming().offerPassExpiresAt == passAfter.expiresAt &&
+             incoming().offerPassCount == existing().get('offerPassCount', 0) + 1 &&
+             incoming().offerPassTotalSpent == existing().get('offerPassTotalSpent', 0) + passAfter.pricePaid;
+    }
+
     function booyahRequiredXp(tier) {
       return tier == 1 ? 30 : (tier == 2 ? 80 : (tier == 3 ? 150 : (tier == 4 ? 250 : 400)));
     }
@@ -571,6 +617,31 @@ service cloud.firestore {
              getAfter(userRef).data.wallet == get(userRef).data.wallet - d.pricePaid &&
              getAfter(userRef).data.vipExpiresAt == d.expiresAt &&
              getAfter(userRef).data.lastVipPassId == passId;
+    }
+
+    function canCreateOfferPassDoc(passId, uid, d) {
+      let settings = exists(/databases/$(database)/documents/settings/app) ? get(/databases/$(database)/documents/settings/app).data : {};
+      let passOn = settings.get('offerPassEnabled', true) == true;
+      let expectedPrice = settings.get('offerPassPrice', 29);
+      let expectedDays = settings.get('offerPassDays', 30);
+      let userRef = /databases/$(database)/documents/users/$(uid);
+      return passOn &&
+             expectedPrice >= 19 &&
+             expectedPrice <= 499 &&
+             expectedDays >= 7 &&
+             expectedDays <= 90 &&
+             d.pricePaid == expectedPrice &&
+             d.durationDays == expectedDays &&
+             d.purchasedAt <= request.time &&
+             d.purchasedAt >= request.time - duration.value(10, 'm') &&
+             d.expiresAt >= d.purchasedAt + duration.value(expectedDays * 24 - 24, 'h') &&
+             d.expiresAt <= d.purchasedAt + duration.value(expectedDays * 24 + 24, 'h') &&
+             exists(userRef) &&
+             (!('offerPassExpiresAt' in get(userRef).data) || !(get(userRef).data.offerPassExpiresAt is timestamp) || get(userRef).data.offerPassExpiresAt <= request.time) &&
+             get(userRef).data.wallet >= d.pricePaid &&
+             getAfter(userRef).data.wallet == get(userRef).data.wallet - d.pricePaid &&
+             getAfter(userRef).data.offerPassExpiresAt == d.expiresAt &&
+             getAfter(userRef).data.lastOfferPassId == passId;
     }
 
     function canCreatePassClaimDoc(claimId, uid, d) {
@@ -671,7 +742,7 @@ service cloud.firestore {
       allow create: if isAdmin() &&
                        settingId == 'app' &&
                        incoming().keys().hasAll(['upiId', 'upiName', 'adminPhone', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['upiId', 'upiName', 'adminPhone', 'referralBonus', 'appDownloadUrl', 'withdrawalFeePercent', 'minWithdrawal', 'sponsorTitle', 'sponsorSubtitle', 'sponsorUrl', 'depositBonusPercent', 'depositOfferMinAmount', 'depositOfferLabel', 'adsEnabled', 'adsTestMode', 'unityGameId', 'unityBannerPlacementId', 'unityInterstitialPlacementId', 'unityRewardedPlacementId', 'adRewardAmount', 'dailyAdLimit', 'dailyStreakEnabled', 'dailyStreakBaseReward', 'dailyStreakDay7Reward', 'spinEnabled', 'dailyFreeSpins', 'dailyAdSpins', 'spinMaxReward', 'tasksEnabled', 'offerwallUrl', 'vipPassEnabled', 'vipPassPrice', 'vipPassDays', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['upiId', 'upiName', 'adminPhone', 'referralBonus', 'appDownloadUrl', 'withdrawalFeePercent', 'minWithdrawal', 'sponsorTitle', 'sponsorSubtitle', 'sponsorUrl', 'depositBonusPercent', 'depositOfferMinAmount', 'depositOfferLabel', 'adsEnabled', 'adsTestMode', 'unityGameId', 'unityBannerPlacementId', 'unityInterstitialPlacementId', 'unityRewardedPlacementId', 'adRewardAmount', 'dailyAdLimit', 'dailyStreakEnabled', 'dailyStreakBaseReward', 'dailyStreakDay7Reward', 'spinEnabled', 'dailyFreeSpins', 'dailyAdSpins', 'spinMaxReward', 'tasksEnabled', 'offerwallUrl', 'vipPassEnabled', 'vipPassPrice', 'vipPassDays', 'offerPassEnabled', 'offerPassPrice', 'offerPassDays', 'updatedAt']) &&
                        isValidSettings(incoming()) &&
                        incoming().updatedAt is timestamp &&
                        incoming().updatedAt <= request.time;
@@ -680,7 +751,7 @@ service cloud.firestore {
                        isValidSettings(incoming()) &&
                        incoming().updatedAt is timestamp &&
                        incoming().updatedAt <= request.time &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['upiId', 'upiName', 'adminPhone', 'referralBonus', 'appDownloadUrl', 'withdrawalFeePercent', 'minWithdrawal', 'sponsorTitle', 'sponsorSubtitle', 'sponsorUrl', 'depositBonusPercent', 'depositOfferMinAmount', 'depositOfferLabel', 'adsEnabled', 'adsTestMode', 'unityGameId', 'unityBannerPlacementId', 'unityInterstitialPlacementId', 'unityRewardedPlacementId', 'adRewardAmount', 'dailyAdLimit', 'dailyStreakEnabled', 'dailyStreakBaseReward', 'dailyStreakDay7Reward', 'spinEnabled', 'dailyFreeSpins', 'dailyAdSpins', 'spinMaxReward', 'tasksEnabled', 'offerwallUrl', 'vipPassEnabled', 'vipPassPrice', 'vipPassDays', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['upiId', 'upiName', 'adminPhone', 'referralBonus', 'appDownloadUrl', 'withdrawalFeePercent', 'minWithdrawal', 'sponsorTitle', 'sponsorSubtitle', 'sponsorUrl', 'depositBonusPercent', 'depositOfferMinAmount', 'depositOfferLabel', 'adsEnabled', 'adsTestMode', 'unityGameId', 'unityBannerPlacementId', 'unityInterstitialPlacementId', 'unityRewardedPlacementId', 'adRewardAmount', 'dailyAdLimit', 'dailyStreakEnabled', 'dailyStreakBaseReward', 'dailyStreakDay7Reward', 'spinEnabled', 'dailyFreeSpins', 'dailyAdSpins', 'spinMaxReward', 'tasksEnabled', 'offerwallUrl', 'vipPassEnabled', 'vipPassPrice', 'vipPassDays', 'offerPassEnabled', 'offerPassPrice', 'offerPassDays', 'updatedAt']);
       allow delete: if false;
     }
 
@@ -700,8 +771,11 @@ service cloud.firestore {
                        !('vipExpiresAt' in incoming()) &&
                        incoming().get('vipPassCount', 0) == 0 &&
                        incoming().get('vipTotalSpent', 0) == 0 &&
+                       !('offerPassExpiresAt' in incoming()) &&
+                       incoming().get('offerPassCount', 0) == 0 &&
+                       incoming().get('offerPassTotalSpent', 0) == 0 &&
                        incoming().keys().hasAll(['userId', 'email', 'ign', 'gameUid', 'phone', 'wallet', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'email', 'ign', 'gameUid', 'phone', 'wallet', 'winningBalance', 'referralCode', 'referredByUid', 'referredByCode', 'referralCount', 'referralEarnings', 'vipPassCount', 'vipTotalSpent', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'ign', 'gameUid', 'phone', 'wallet', 'winningBalance', 'referralCode', 'referredByUid', 'referredByCode', 'referralCount', 'referralEarnings', 'vipPassCount', 'vipTotalSpent', 'offerPassCount', 'offerPassTotalSpent', 'createdAt', 'updatedAt']) &&
                        isValidUserProfile(incoming()) &&
                        (incoming().get('referralCode', '') == '' ||
                         existsAfter(/databases/$(database)/documents/referralCodes/$(incoming().referralCode))) &&
@@ -785,6 +859,7 @@ service cloud.firestore {
                            isValidReferralMilestoneWalletIncrement(userId))) ||
                          (request.auth.uid == userId &&
                           (isValidVipPassPurchaseUserUpdate(userId) ||
+                           isValidOfferPassPurchaseUserUpdate(userId) ||
                            isValidPassClaimUserUpdate(userId)))
                        );
       allow delete: if false;
@@ -1200,7 +1275,9 @@ service cloud.firestore {
                        isValidTaskClaim(incoming()) &&
                        exists(/databases/$(database)/documents/appTasks/$(incoming().taskId)) &&
                        get(/databases/$(database)/documents/appTasks/$(incoming().taskId)).data.active == true &&
-                       incoming().rewardBonus == get(/databases/$(database)/documents/appTasks/$(incoming().taskId)).data.rewardBonus &&
+                       incoming().rewardBonus == (isUserOfferPassActive(request.auth.uid)
+                                                   ? get(/databases/$(database)/documents/appTasks/$(incoming().taskId)).data.rewardBonus * 2
+                                                   : get(/databases/$(database)/documents/appTasks/$(incoming().taskId)).data.rewardBonus) &&
                        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
                        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
       allow update: if isSignedIn() &&
@@ -1270,6 +1347,22 @@ service cloud.firestore {
                        incoming().keys().hasOnly(['userId', 'ign', 'pricePaid', 'durationDays', 'purchasedAt', 'expiresAt']) &&
                        isValidVipPass(incoming()) &&
                        canCreateVipPassDoc(passId, request.auth.uid, incoming());
+      allow update, delete: if false;
+    }
+
+    match /offerPasses/{passId} {
+      allow get: if isSignedIn() && isValidId(passId) && (
+                    isAdmin() ||
+                    (resource != null && resource.data.userId == request.auth.uid)
+                  );
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(passId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'ign', 'pricePaid', 'durationDays', 'purchasedAt', 'expiresAt']) &&
+                       incoming().keys().hasOnly(['userId', 'ign', 'pricePaid', 'durationDays', 'purchasedAt', 'expiresAt']) &&
+                       isValidOfferPass(incoming()) &&
+                       canCreateOfferPassDoc(passId, request.auth.uid, incoming());
       allow update, delete: if false;
     }
 

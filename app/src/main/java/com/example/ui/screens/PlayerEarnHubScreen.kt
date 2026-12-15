@@ -402,6 +402,7 @@ fun PlayerEarnHubScreen(
     onClaimSpinReward: (Long, Boolean) -> Unit,
     onClaimScratchReward: (Long) -> Unit = {},
     onPurchaseVipPass: () -> Unit = {},
+    onPurchaseOfferPass: () -> Unit = {},
     onClaimPassTier: (Long, String) -> Unit = { _, _ -> },
     onClaimMilestone: (Long) -> Unit = {},
     onSubmitTaskClaim: (AppTask, String, () -> Unit) -> Unit,
@@ -758,7 +759,9 @@ fun PlayerEarnHubScreen(
                         isBusy = isBusy,
                         darkTheme = true,
                         onSubmitClaim = onSubmitTaskClaim,
-                        onFeedback = onCopyFeedback
+                        onFeedback = onCopyFeedback,
+                        onPurchaseOfferPass = onPurchaseOfferPass,
+                        onOpenWallet = onOpenWallet
                     )
                 }
             }

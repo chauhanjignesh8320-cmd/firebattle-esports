@@ -324,6 +324,27 @@ class PlayerViewModel(
         }
     }
 
+    fun purchaseOfferPass(profile: UserProfile, onSuccess: () -> Unit = {}) {
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val result = repository.purchaseOfferPassAtomic(profile)
+                result.fold(
+                    onSuccess = {
+                        _events.tryEmit("⚡ App-Offer 2X Pass Activated! Earn 2X Bonus on every Partner App Offer!")
+                        onSuccess()
+                    },
+                    onFailure = { err ->
+                        _events.tryEmit(err.localizedMessage ?: "Could not activate App-Offer 2X Pass right now.")
+                    }
+                )
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
     fun claimBooyahPassTier(tier: Long, track: String, onCredited: (Long) -> Unit = {}) {
         if (_isBusy.value) return
         viewModelScope.launch {
@@ -351,7 +372,8 @@ class PlayerViewModel(
         proofText: String,
         onSuccess: () -> Unit = {}
     ) {
-        runAction("Proof submitted for ${task.title}! Admin will verify & credit ₹${task.rewardBonus} Bonus.") {
+        val effectiveReward = profile.effectiveTaskReward(task.rewardBonus)
+        runAction("Proof submitted for ${task.title}! Admin will verify & credit ₹$effectiveReward Bonus.") {
             repository.submitTaskClaimAtomic(task, profile, proofText).also {
                 if (it.isSuccess) onSuccess()
             }

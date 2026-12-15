@@ -111,6 +111,7 @@ import com.example.data.model.DepositRequest
 import com.example.data.model.LEGACY_GITHUB_PAGES_URL
 import com.example.data.model.LEGACY_VERCEL_URL
 import com.example.data.model.MatchRegistration
+import com.example.data.model.OfferPassPurchase
 import com.example.data.model.OwnerPayout
 import com.example.data.model.TaskClaim
 import com.example.data.model.TournamentMatch
@@ -159,6 +160,7 @@ fun AdminDashboardScreen(
     adRewardStatesState: UiState<List<AdRewardState>> = UiState.Success(emptyList()),
     dailyBonusStatesState: UiState<List<DailyBonusState>> = UiState.Success(emptyList()),
     allVipPassesState: UiState<List<VipPassPurchase>> = UiState.Success(emptyList()),
+    allOfferPassesState: UiState<List<OfferPassPurchase>> = UiState.Success(emptyList()),
     isBusy: Boolean,
     openDepositsTrigger: Int = 0,
     autoSchedule: AutoMatchSchedule = AutoMatchSchedule(),
@@ -283,6 +285,7 @@ fun AdminDashboardScreen(
                         adRewardStatesState = adRewardStatesState,
                         dailyBonusStatesState = dailyBonusStatesState,
                         allVipPassesState = allVipPassesState,
+                        allOfferPassesState = allOfferPassesState,
                         isBusy = isBusy,
                         autoSchedule = autoSchedule,
                         onRefreshApkDownloads = onRefreshApkDownloads,
@@ -369,6 +372,7 @@ fun AdminDashboardScreen(
                     adRewardStatesState = adRewardStatesState,
                     dailyBonusStatesState = dailyBonusStatesState,
                     allVipPassesState = allVipPassesState,
+                    allOfferPassesState = allOfferPassesState,
                     isBusy = isBusy,
                     autoSchedule = autoSchedule,
                     onRefreshApkDownloads = onRefreshApkDownloads,
@@ -572,6 +576,7 @@ private fun AdminTabBody(
     adRewardStatesState: UiState<List<AdRewardState>>,
     dailyBonusStatesState: UiState<List<DailyBonusState>>,
     allVipPassesState: UiState<List<VipPassPurchase>>,
+    allOfferPassesState: UiState<List<OfferPassPurchase>>,
     isBusy: Boolean,
     autoSchedule: AutoMatchSchedule,
     onRefreshApkDownloads: () -> Unit,
@@ -646,6 +651,7 @@ private fun AdminTabBody(
                         matchesState = matchesState,
                         withdrawalsState = withdrawalsState,
                         allVipPassesState = allVipPassesState,
+                        allOfferPassesState = allOfferPassesState,
                         profitSummary = profitSummary,
                         onWithdrawProfitClick = onOpenProfitWithdraw
                     )
@@ -1349,6 +1355,7 @@ private fun AdminEarningsOverviewCard(
     matchesState: UiState<List<TournamentMatch>>,
     withdrawalsState: UiState<List<WithdrawalRequest>>,
     allVipPassesState: UiState<List<VipPassPurchase>>,
+    allOfferPassesState: UiState<List<OfferPassPurchase>>,
     profitSummary: OwnerProfitSummary,
     onWithdrawProfitClick: () -> Unit
 ) {
@@ -1359,6 +1366,8 @@ private fun AdminEarningsOverviewCard(
         ?.sumOf { it.entry * it.joinedCount } ?: 0L
     val vipPasses = (allVipPassesState as? UiState.Success)?.data.orEmpty()
     val vipRevenue = remember(vipPasses) { vipPasses.sumOf { it.pricePaid } }
+    val offerPasses = (allOfferPassesState as? UiState.Success)?.data.orEmpty()
+    val offerPassRevenue = remember(offerPasses) { offerPasses.sumOf { it.pricePaid } }
 
     Surface(
         color = ArenaSlateDark,
@@ -1417,6 +1426,13 @@ private fun AdminEarningsOverviewCard(
             ) {
                 StatTile("VIP Passes Sold", "${vipPasses.size}", CoinGold, Modifier.weight(1f))
                 StatTile("VIP Revenue", "₹$vipRevenue", CoinGold, Modifier.weight(1f))
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                StatTile("Offer 2X Sold", "${offerPasses.size}", EmeraldWin, Modifier.weight(1f))
+                StatTile("Offer Pass Rev", "₹$offerPassRevenue", EmeraldWin, Modifier.weight(1f))
             }
             Button(
                 onClick = onWithdrawProfitClick,
@@ -1978,6 +1994,15 @@ private fun AdminSettingsCard(
     }
     var vipPassDays by rememberSaveable(initialSettings.vipPassDays) {
         mutableStateOf(initialSettings.vipPassDays.toString())
+    }
+    var offerPassEnabled by rememberSaveable(initialSettings.offerPassEnabled) {
+        mutableStateOf(initialSettings.offerPassEnabled)
+    }
+    var offerPassPrice by rememberSaveable(initialSettings.offerPassPrice) {
+        mutableStateOf(initialSettings.offerPassPrice.toString())
+    }
+    var offerPassDays by rememberSaveable(initialSettings.offerPassDays) {
+        mutableStateOf(initialSettings.offerPassDays.toString())
     }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
@@ -2822,6 +2847,89 @@ private fun AdminSettingsCard(
                 }
             }
 
+            Text(
+                text = "⚡ App-Offer 2X Pass (No-Match Earnings + Partner CPA)",
+                style = MaterialTheme.typography.titleMedium,
+                color = EmeraldWin,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+            Surface(
+                color = ArenaSlateSurface,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, if (offerPassEnabled) EmeraldWin.copy(alpha = 0.7f) else ArenaSlateBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_offer_pass_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Enable App-Offer 2X Pass",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Players pay from wallet for 2X bonus on Partner App Offers (no match needed).",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = offerPassEnabled,
+                            onCheckedChange = { offerPassEnabled = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = ArenaObsidian,
+                                checkedTrackColor = EmeraldWin
+                            ),
+                            modifier = Modifier.testTag("settings_offer_pass_switch")
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = offerPassPrice,
+                            onValueChange = { offerPassPrice = it.filter { ch -> ch.isDigit() }.take(3) },
+                            label = { Text("Pass Price (₹19-499)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_offer_price_input")
+                        )
+                        OutlinedTextField(
+                            value = offerPassDays,
+                            onValueChange = { offerPassDays = it.filter { ch -> ch.isDigit() }.take(2) },
+                            label = { Text("Validity (7-90d)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            colors = fieldColors,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_offer_days_input")
+                        )
+                    }
+                    val previewOfferPrice = (offerPassPrice.toLongOrNull() ?: 29L).coerceIn(19L, 499L)
+                    val previewOfferDays = (offerPassDays.toLongOrNull() ?: 30L).coerceIn(7L, 90L)
+                    Text(
+                        text = "Profit Forecast ($previewOfferDays-day cycle): 10 Passes = ₹${previewOfferPrice * 10L} • 50 Passes = ₹${previewOfferPrice * 50L} • 100 Passes = ₹${previewOfferPrice * 100L}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = EmeraldWin,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
             Button(
                 onClick = {
                     onSave(
@@ -2858,7 +2966,10 @@ private fun AdminSettingsCard(
                             offerwallUrl = offerwallUrl,
                             vipPassEnabled = vipPassEnabled,
                             vipPassPriceText = vipPassPrice,
-                            vipPassDaysText = vipPassDays
+                            vipPassDaysText = vipPassDays,
+                            offerPassEnabled = offerPassEnabled,
+                            offerPassPriceText = offerPassPrice,
+                            offerPassDaysText = offerPassDays
                         )
                     )
                 },

@@ -85,4 +85,6 @@
     <string name="vip_pass_active_badge">PRO VIP ACTIVE</string>
     <string name="booyah_pass_title">Firebattle Booyah Pass</string>
     <string name="booyah_pass_subtitle">Level up with Check-ins, Spin, Scratch, Ads &amp; Squad Invites</string>
+    <string name="offer_pass_title">App-Offer 2X Pass</string>
+    <string name="offer_pass_active_badge">2X OFFER PASS ACTIVE</string>
 </resources>

@@ -3798,3 +3798,246 @@ test("Booyah Pass: computes verified XP, unlocks Free & PRO tiers, and blocks ch
   }
 });
 
+test("App-Offer 2X Pass: admin config bounds, atomic wallet purchase, double-buy block & 2X taskClaims", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: ADMIN_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  // Admin can configure App-Offer 2X Pass settings within bounds (19..499, 7..90)
+  await assertSucceeds(adminDb.collection("settings").doc("app").set({
+    upiId: "owner@upi",
+    upiName: "Firebattle",
+    adminPhone: "9876543210",
+    offerPassEnabled: true,
+    offerPassPrice: 29,
+    offerPassDays: 30,
+    updatedAt: pastDate(10000),
+  }));
+
+  // Invalid price (< 19 or > 499) and invalid days (< 7) MUST fail
+  await assertFails(adminDb.collection("settings").doc("app").update({
+    offerPassPrice: 10,
+    updatedAt: pastDate(5000),
+  }));
+  await assertFails(adminDb.collection("settings").doc("app").update({
+    offerPassPrice: 500,
+    updatedAt: pastDate(5000),
+  }));
+  await assertFails(adminDb.collection("settings").doc("app").update({
+    offerPassDays: 3,
+    updatedAt: pastDate(5000),
+  }));
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      email: "alice@example.com",
+      ign: "AliceOffer",
+      gameUid: "111222",
+      phone: "9876543210",
+      wallet: 100,
+      winningBalance: 85,
+      createdAt: pastDate(60000),
+      updatedAt: pastDate(60000),
+    });
+    await db.collection("users").doc(BOB_UID).set({
+      userId: BOB_UID,
+      email: "bob@example.com",
+      ign: "BobReg",
+      gameUid: "333444",
+      phone: "9876543211",
+      wallet: 100,
+      winningBalance: 0,
+      createdAt: pastDate(60000),
+      updatedAt: pastDate(60000),
+    });
+    await db.collection("appTasks").doc("task_partner_1").set({
+      title: "Partner App One",
+      description: "Install and register",
+      actionUrl: "https://example.com/offer",
+      rewardBonus: 50,
+      active: true,
+      approvedCount: 0,
+      createdBy: ADMIN_UID,
+      createdAt: pastDate(60000),
+      updatedAt: pastDate(60000),
+    });
+  });
+
+  // Non-pass Bob tries to claim 2X reward (100 instead of 50) -> MUST fail
+  {
+    const t = pastDate(5000);
+    await assertFails(bobDb.collection("taskClaims").doc(`task_partner_1_${BOB_UID}`).set({
+      taskId: "task_partner_1",
+      userId: BOB_UID,
+      ign: "BobReg",
+      phone: "9876543211",
+      taskTitle: "Partner App One",
+      rewardBonus: 100,
+      proofText: "9876543211",
+      status: "Pending",
+      adminNote: "",
+      createdAt: t,
+      updatedAt: t,
+    }));
+  }
+
+  // Non-pass Bob claims regular 1X reward (50) -> MUST succeed
+  {
+    const t = pastDate(5000);
+    await assertSucceeds(bobDb.collection("taskClaims").doc(`task_partner_1_${BOB_UID}`).set({
+      taskId: "task_partner_1",
+      userId: BOB_UID,
+      ign: "BobReg",
+      phone: "9876543211",
+      taskTitle: "Partner App One",
+      rewardBonus: 50,
+      proofText: "9876543211",
+      status: "Pending",
+      adminNote: "",
+      createdAt: t,
+      updatedAt: t,
+    }));
+  }
+
+  // Alice purchases App-Offer 2X Pass for ₹29 (wallet 100->71, winningBalance 85->71)
+  const buyTime = pastDate(2000);
+  const expTime = new Date(buyTime.getTime() + 30 * 24 * 60 * 60 * 1000);
+  {
+    const batch = aliceDb.batch();
+    batch.set(aliceDb.collection("offerPasses").doc("offer_alice_1"), {
+      userId: ALICE_UID,
+      ign: "AliceOffer",
+      pricePaid: 29,
+      durationDays: 30,
+      purchasedAt: buyTime,
+      expiresAt: expTime,
+    });
+    batch.update(aliceDb.collection("users").doc(ALICE_UID), {
+      wallet: 71,
+      winningBalance: 71,
+      offerPassExpiresAt: expTime,
+      offerPassCount: 1,
+      offerPassTotalSpent: 29,
+      lastOfferPassId: "offer_alice_1",
+      updatedAt: buyTime,
+    });
+    await assertSucceeds(batch.commit());
+  }
+
+  // Cross-user privacy: Bob cannot read Alice's offer pass; Admin can list all
+  await assertFails(bobDb.collection("offerPasses").doc("offer_alice_1").get());
+  await assertFails(bobDb.collection("offerPasses").get());
+  await assertSucceeds(aliceDb.collection("offerPasses").where("userId", "==", ALICE_UID).get());
+  await assertSucceeds(adminDb.collection("offerPasses").get());
+
+  // Double-buy while Offer Pass is active MUST fail
+  {
+    const t2 = pastDate(1000);
+    const exp2 = new Date(t2.getTime() + 30 * 24 * 60 * 60 * 1000);
+    const dup = aliceDb.batch();
+    dup.set(aliceDb.collection("offerPasses").doc("offer_alice_2"), {
+      userId: ALICE_UID,
+      ign: "AliceOffer",
+      pricePaid: 29,
+      durationDays: 30,
+      purchasedAt: t2,
+      expiresAt: exp2,
+    });
+    dup.update(aliceDb.collection("users").doc(ALICE_UID), {
+      wallet: 42,
+      winningBalance: 42,
+      offerPassExpiresAt: exp2,
+      offerPassCount: 2,
+      offerPassTotalSpent: 58,
+      lastOfferPassId: "offer_alice_2",
+      updatedAt: t2,
+    });
+    await assertFails(dup.commit());
+  }
+
+  // Active Offer Pass Alice cannot submit 1X reward (50); MUST submit 2X reward (100)
+  {
+    const t = pastDate(1000);
+    await assertFails(aliceDb.collection("taskClaims").doc(`task_partner_1_${ALICE_UID}`).set({
+      taskId: "task_partner_1",
+      userId: ALICE_UID,
+      ign: "AliceOffer",
+      phone: "9876543210",
+      taskTitle: "Partner App One",
+      rewardBonus: 50,
+      proofText: "alice_reg_99",
+      status: "Pending",
+      adminNote: "",
+      createdAt: t,
+      updatedAt: t,
+    }));
+    await assertSucceeds(aliceDb.collection("taskClaims").doc(`task_partner_1_${ALICE_UID}`).set({
+      taskId: "task_partner_1",
+      userId: ALICE_UID,
+      ign: "AliceOffer",
+      phone: "9876543210",
+      taskTitle: "Partner App One",
+      rewardBonus: 100,
+      proofText: "alice_reg_99",
+      status: "Pending",
+      adminNote: "",
+      createdAt: t,
+      updatedAt: t,
+    }));
+  }
+
+  // Expired Offer Pass Bob gets regular 1X reward only
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(BOB_UID).update({
+      offerPassExpiresAt: pastDate(60000),
+    });
+    await db.collection("appTasks").doc("task_partner_2").set({
+      title: "Partner App Two",
+      description: "Install and verify",
+      actionUrl: "https://example.com/offer2",
+      rewardBonus: 40,
+      active: true,
+      approvedCount: 0,
+      createdBy: ADMIN_UID,
+      createdAt: pastDate(60000),
+      updatedAt: pastDate(60000),
+    });
+  });
+  {
+    const t = pastDate(1000);
+    await assertFails(bobDb.collection("taskClaims").doc(`task_partner_2_${BOB_UID}`).set({
+      taskId: "task_partner_2",
+      userId: BOB_UID,
+      ign: "BobReg",
+      phone: "9876543211",
+      taskTitle: "Partner App Two",
+      rewardBonus: 80,
+      proofText: "bob_reg_2",
+      status: "Pending",
+      adminNote: "",
+      createdAt: t,
+      updatedAt: t,
+    }));
+    await assertSucceeds(bobDb.collection("taskClaims").doc(`task_partner_2_${BOB_UID}`).set({
+      taskId: "task_partner_2",
+      userId: BOB_UID,
+      ign: "BobReg",
+      phone: "9876543211",
+      taskTitle: "Partner App Two",
+      rewardBonus: 40,
+      proofText: "bob_reg_2",
+      status: "Pending",
+      adminNote: "",
+      createdAt: t,
+      updatedAt: t,
+    }));
+  }
+});
+
+
