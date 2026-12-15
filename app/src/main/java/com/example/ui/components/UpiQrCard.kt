@@ -110,8 +110,14 @@ fun parseUpiIntentResponse(rawResponse: String?): UpiIntentOutcome {
     val refId = (params["approvalrefno"] ?: params["txnref"] ?: params["txnid"] ?: "")
         .filter { it.isLetterOrDigit() }
         .take(32)
-    val success = status == "SUCCESS" || status == "SUBMITTED" || responseCode == "00"
-    val explicitFailure = status == "FAILURE" || status == "FAILED" || status == "CANCELLED" || status == "DECLINED"
+    val success = status == "SUCCESS" || status == "SUBMITTED" || status == "PENDING" || responseCode == "00"
+    val explicitFailure = status == "FAILURE" ||
+        status == "FAILED" ||
+        status == "CANCELLED" ||
+        status == "CANCEL" ||
+        status == "USER_CANCELLED" ||
+        status == "ABORTED" ||
+        status == "DECLINED"
     return UpiIntentOutcome(
         isSuccess = success,
         isExplicitFailure = explicitFailure,

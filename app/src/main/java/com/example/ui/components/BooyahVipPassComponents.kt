@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessTime
@@ -35,8 +34,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,7 +50,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -1017,7 +1013,7 @@ private fun PendingPassVerificationBanner(
                     fontWeight = FontWeight.ExtraBold
                 )
                 Text(
-                    text = "$passName (₹${deposit.amount}) • Ref: ${deposit.utr}",
+                    text = "$passName (₹${deposit.amount}) • Auto Ref: ${deposit.utr}",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextSecondary
                 )
@@ -1039,7 +1035,6 @@ fun PassUpiPaymentDialog(
     onFeedback: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var utrInput by rememberSaveable(prefsKeyPrefix) { mutableStateOf("") }
     val scrollState = rememberScrollState()
 
     AlertDialog(
@@ -1074,7 +1069,7 @@ fun PassUpiPaymentDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Direct UPI Only (PhonePe / GPay / Paytm). Wallet balance cannot be used to activate this Pass.",
+                        text = "Direct Auto UPI (PhonePe / GPay / Paytm). Reference is captured automatically — no UTR number needed!",
                         style = MaterialTheme.typography.labelSmall,
                         color = CoinGold,
                         fontWeight = FontWeight.Bold,
@@ -1091,9 +1086,6 @@ fun PassUpiPaymentDialog(
                     prefsKeyPrefix = prefsKeyPrefix,
                     transactionNotePrefix = transactionNotePrefix,
                     payButtonLabel = "Pay ₹$amount via PhonePe / GPay / Paytm",
-                    onUpiRefCaptured = { ref ->
-                        if (utrInput.isBlank()) utrInput = ref
-                    },
                     onAutoSubmitUpiDeposit = { _, ref ->
                         onSubmitUpiOrder(ref) {
                             onDismiss()
@@ -1102,41 +1094,18 @@ fun PassUpiPaymentDialog(
                 )
 
                 Text(
-                    text = "Paid by scanning QR from another phone? Enter 12-digit UTR / Ref ID & tap Submit:",
+                    text = "Paid by scanning QR from another phone? Tap below to send automatically to Admin (no UTR required):",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextMuted
-                )
-
-                OutlinedTextField(
-                    value = utrInput,
-                    onValueChange = { utrInput = it.uppercase().filter { ch -> ch.isLetterOrDigit() }.take(32) },
-                    label = { Text("UPI UTR / Reference ID (optional if paid above)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = EmeraldWin,
-                        unfocusedBorderColor = ArenaSlateBorder,
-                        focusedContainerColor = ArenaSlateSurface,
-                        unfocusedContainerColor = ArenaSlateSurface,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("pass_upi_utr_input")
                 )
             }
         },
         confirmButton = {
             Button(
                 onClick = {
-                    val cleanUtr = utrInput.trim()
-                    if (cleanUtr.length < 6) {
-                        onFeedback("Tap 'Pay ₹$amount via PhonePe / GPay / Paytm' above or enter your 12-digit UTR first.")
-                    } else {
-                        onSubmitUpiOrder(cleanUtr) {
-                            onDismiss()
-                        }
+                    val autoRef = generateUpiTxnRef()
+                    onSubmitUpiOrder(autoRef) {
+                        onDismiss()
                     }
                 },
                 enabled = !isBusy,
@@ -1146,9 +1115,9 @@ fun PassUpiPaymentDialog(
                 ),
                 modifier = Modifier
                     .heightIn(min = 48.dp)
-                    .testTag("pass_upi_manual_submit_button")
+                    .testTag("pass_upi_auto_confirm_button")
             ) {
-                Text("I Paid ₹$amount — Submit UTR", fontWeight = FontWeight.ExtraBold)
+                Text("I Scanned QR & Paid ₹$amount", fontWeight = FontWeight.ExtraBold)
             }
         },
         dismissButton = {
