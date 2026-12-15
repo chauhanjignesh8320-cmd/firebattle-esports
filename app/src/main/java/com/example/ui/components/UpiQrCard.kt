@@ -13,6 +13,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -50,6 +51,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -186,6 +188,11 @@ fun UpiQrPaymentCard(
     modifier: Modifier = Modifier,
     isLightSurface: Boolean = false,
     showQrSection: Boolean = true,
+    compactButtonOnly: Boolean = false,
+    compactCaption: String? = null,
+    buttonContainerColor: Color = EmeraldWin,
+    buttonContentColor: Color = Color.White,
+    buttonTestTag: String = "open_upi_app_button",
     isBusy: Boolean = false,
     prefsKeyPrefix: String = "",
     transactionNotePrefix: String = "Firebattle Wallet",
@@ -367,10 +374,111 @@ fun UpiQrPaymentCard(
         }
     }
 
+    val triggerUpiPayment = {
+        if (amount == null || amount <= 0L) {
+            onFeedback("Select a quick pack or enter Amount (₹) first before paying.")
+        } else {
+            val launchDirectUpi = {
+                val txnRef = generateUpiTxnRef()
+                savePendingLaunch(amount, txnRef, System.currentTimeMillis())
+                val payUri = buildUpiPaymentUri(
+                    upiId = cleanUpi,
+                    upiName = upiName,
+                    amount = amount,
+                    transactionNote = "$cleanNotePrefix $txnRef"
+                )
+                val payIntent = Intent(Intent.ACTION_VIEW, Uri.parse(payUri))
+                try {
+                    upiLauncher.launch(payIntent)
+                } catch (_: ActivityNotFoundException) {
+                    clearPendingLaunch()
+                    onFeedback("No UPI app installed on this phone (GPay, PhonePe, Paytm, or BHIM required).")
+                }
+            }
+            if (onStartPhonePeCheckout != null) {
+                onStartPhonePeCheckout(
+                    amount,
+                    { orderId, redirectUrl ->
+                        prefs.edit().putString(KEY_PENDING_PG_ORDER_ID, orderId).apply()
+                        val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(redirectUrl))
+                        try {
+                            context.startActivity(browserIntent)
+                        } catch (_: ActivityNotFoundException) {
+                            prefs.edit().remove(KEY_PENDING_PG_ORDER_ID).apply()
+                            onFeedback("Unable to open PhonePe Checkout browser.")
+                        }
+                    },
+                    {
+                        launchDirectUpi()
+                    }
+                )
+            } else {
+                launchDirectUpi()
+            }
+        }
+    }
+
+    val resolvedPayLabel = payButtonLabel ?: if (amount != null && amount > 0L) {
+        "Add ₹$amount via UPI App"
+    } else {
+        stringResource(R.string.open_upi_app)
+    }
+
     val cardBg = if (isLightSurface) ArenaLightSurface else ArenaObsidian
     val cardBorder = if (isLightSurface) ArenaLightBorder else EmeraldWin.copy(alpha = 0.35f)
     val hintTextColor = if (isLightSurface) ArenaInkMuted else TextSecondary
     val titleColor = if (isLightSurface) ArenaInkDark else EmeraldWin
+
+    if (compactButtonOnly) {
+        Column(
+            modifier = modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (hasValidUpi) {
+                Button(
+                    onClick = triggerUpiPayment,
+                    enabled = !isBusy,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = buttonContainerColor,
+                        contentColor = buttonContentColor
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag(buttonTestTag)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = resolvedPayLabel,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (!compactCaption.isNullOrBlank()) {
+                    Text(
+                        text = compactCaption,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary
+                    )
+                }
+            } else {
+                Text(
+                    text = "Organizer UPI ID is not configured yet.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextMuted
+                )
+            }
+        }
+        return
+    }
 
     Surface(
         color = cardBg,
@@ -448,59 +556,17 @@ fun UpiQrPaymentCard(
                 )
 
                 Button(
-                    onClick = {
-                        if (amount == null || amount <= 0L) {
-                            onFeedback("Select a quick pack or enter Amount (₹) first before paying.")
-                            return@Button
-                        }
-                        val launchDirectUpi = {
-                            val txnRef = generateUpiTxnRef()
-                            savePendingLaunch(amount, txnRef, System.currentTimeMillis())
-                            val payUri = buildUpiPaymentUri(
-                                upiId = cleanUpi,
-                                upiName = upiName,
-                                amount = amount,
-                                transactionNote = "$cleanNotePrefix $txnRef"
-                            )
-                            val payIntent = Intent(Intent.ACTION_VIEW, Uri.parse(payUri))
-                            try {
-                                upiLauncher.launch(payIntent)
-                            } catch (_: ActivityNotFoundException) {
-                                clearPendingLaunch()
-                                onFeedback("No UPI app installed on this phone (GPay, PhonePe, Paytm, or BHIM required).")
-                            }
-                        }
-                        if (onStartPhonePeCheckout != null) {
-                            onStartPhonePeCheckout(
-                                amount,
-                                { orderId, redirectUrl ->
-                                    prefs.edit().putString(KEY_PENDING_PG_ORDER_ID, orderId).apply()
-                                    val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(redirectUrl))
-                                    try {
-                                        context.startActivity(browserIntent)
-                                    } catch (_: ActivityNotFoundException) {
-                                        prefs.edit().remove(KEY_PENDING_PG_ORDER_ID).apply()
-                                        onFeedback("Unable to open PhonePe Checkout browser.")
-                                    }
-                                },
-                                {
-                                    launchDirectUpi()
-                                }
-                            )
-                        } else {
-                            launchDirectUpi()
-                        }
-                    },
+                    onClick = triggerUpiPayment,
                     enabled = !isBusy,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = EmeraldWin,
-                        contentColor = Color.White
+                        containerColor = buttonContainerColor,
+                        contentColor = buttonContentColor
                     ),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 52.dp)
-                        .testTag("open_upi_app_button")
+                        .testTag(buttonTestTag)
                 ) {
                     Icon(
                         imageVector = Icons.Filled.OpenInNew,
@@ -509,11 +575,7 @@ fun UpiQrPaymentCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = payButtonLabel ?: if (amount != null && amount > 0L) {
-                            "Add ₹$amount via UPI App"
-                        } else {
-                            stringResource(R.string.open_upi_app)
-                        },
+                        text = resolvedPayLabel,
                         fontWeight = FontWeight.Bold
                     )
                 }
