@@ -237,6 +237,25 @@ data class AppSettings(
     }
 }
 
+object ServerClock {
+    @Volatile
+    private var offsetMs: Long = 0L
+
+    @Volatile
+    private var synced: Boolean = false
+
+    fun isSynced(): Boolean = synced
+
+    fun updateFromServerMillis(serverMillis: Long) {
+        if (serverMillis > 0L) {
+            offsetMs = serverMillis - System.currentTimeMillis()
+            synced = true
+        }
+    }
+
+    fun nowMillis(): Long = System.currentTimeMillis() + offsetMs
+}
+
 @Keep
 @IgnoreExtraProperties
 data class UserProfile(
@@ -265,29 +284,29 @@ data class UserProfile(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
-    fun isVipActive(nowMillis: Long = System.currentTimeMillis()): Boolean {
+    fun isVipActive(nowMillis: Long = ServerClock.nowMillis()): Boolean {
         val expMs = vipExpiresAt?.toDate()?.time ?: return false
         return expMs > nowMillis
     }
 
-    fun vipDaysRemaining(nowMillis: Long = System.currentTimeMillis()): Long {
+    fun vipDaysRemaining(nowMillis: Long = ServerClock.nowMillis()): Long {
         val expMs = vipExpiresAt?.toDate()?.time ?: return 0L
         if (expMs <= nowMillis) return 0L
         return ((expMs - nowMillis) + 86_399_999L) / 86_400_000L
     }
 
-    fun hasReferPassActive(nowMillis: Long = System.currentTimeMillis()): Boolean {
+    fun hasReferPassActive(nowMillis: Long = ServerClock.nowMillis()): Boolean {
         val expMs = referPassExpiresAt?.toDate()?.time ?: return false
         return expMs > nowMillis
     }
 
-    fun referPassDaysRemaining(nowMillis: Long = System.currentTimeMillis()): Long {
+    fun referPassDaysRemaining(nowMillis: Long = ServerClock.nowMillis()): Long {
         val expMs = referPassExpiresAt?.toDate()?.time ?: return 0L
         if (expMs <= nowMillis) return 0L
         return ((expMs - nowMillis) + 86_399_999L) / 86_400_000L
     }
 
-    fun effectiveReferrerReward(baseBonus: Long, nowMillis: Long = System.currentTimeMillis()): Long {
+    fun effectiveReferrerReward(baseBonus: Long, nowMillis: Long = ServerClock.nowMillis()): Long {
         val safeBase = baseBonus.coerceIn(0L, 1000L)
         if (safeBase == 0L) return 0L
         return if (hasReferPassActive(nowMillis)) (safeBase * 2L).coerceAtMost(2000L) else safeBase

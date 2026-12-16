@@ -53,6 +53,7 @@ import com.example.data.model.DEPOSIT_PURPOSE_REFER_PASS
 import com.example.data.model.DEPOSIT_PURPOSE_VIP_PASS
 import com.example.data.model.DailyBonusState
 import com.example.data.model.DepositRequest
+import com.example.data.model.ServerClock
 import com.example.data.model.UserProfile
 import com.example.data.model.computeBooyahPassXp
 import com.example.ui.theme.ArenaObsidian
@@ -82,7 +83,7 @@ fun BooyahVipPassHomeBanner(
     onFeedback: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val nowMs = System.currentTimeMillis()
+    val nowMs = ServerClock.nowMillis()
     val isVip = profile.isVipActive(nowMs)
     val vipDaysLeft = profile.vipDaysRemaining(nowMs)
     val booyahXp = remember(profile.referralCount, dailyBonusState?.totalClaimCount, adRewardState?.totalAdsWatched) {
@@ -337,7 +338,7 @@ fun BooyahVipPassCard(
     onFeedback: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val nowMs = System.currentTimeMillis()
+    val nowMs = ServerClock.nowMillis()
     val isVip = profile.isVipActive(nowMs)
     val vipDaysLeft = profile.vipDaysRemaining(nowMs)
     val booyahXp = remember(profile.referralCount, dailyBonusState?.totalClaimCount, adRewardState?.totalAdsWatched) {
@@ -755,7 +756,7 @@ fun Refer2xPassCard(
     onFeedback: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val nowMs = System.currentTimeMillis()
+    val nowMs = ServerClock.nowMillis()
     val hasPass = profile.hasReferPassActive(nowMs)
     if (!settings.hasReferPassEnabled && !hasPass) return
 

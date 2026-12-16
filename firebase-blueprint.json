@@ -862,6 +862,15 @@
         "expiresAt": { "type": "string", "format": "date-time", "description": "Timestamp when 2X Refer Pass expires." }
       },
       "required": ["userId", "ign", "pricePaid", "durationDays", "purchasedAt", "expiresAt"]
+    },
+    "ServerClock": {
+      "title": "ServerClock",
+      "description": "Per-user server timestamp probe document for clock-skew-safe pass expiry calculations.",
+      "type": "object",
+      "properties": {
+        "ts": { "type": "string", "format": "date-time", "description": "Firestore server timestamp." }
+      },
+      "required": ["ts"]
     }
   },
   "firestore": {
@@ -940,6 +949,10 @@
     "/referPasses/{passId}": {
       "schema": { "$ref": "#/entities/ReferPass" },
       "description": "2X Refer Pass membership receipts purchased by players."
+    },
+    "/serverClocks/{uid}": {
+      "schema": { "$ref": "#/entities/ServerClock" },
+      "description": "Per-user server timestamp probe documents keyed by Firebase Auth UID."
     }
   }
 }

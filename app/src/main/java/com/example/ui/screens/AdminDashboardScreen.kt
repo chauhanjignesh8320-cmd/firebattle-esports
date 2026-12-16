@@ -2337,13 +2337,13 @@ private fun AdminSettingsCard(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Show Unity Ads in App",
+                                text = "Show LevelPlay Multi-Network Ads (Unity + AppLovin + Mintegral)",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = TextPrimary,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Shows Banner & Interstitial ads to players; 100% of ad revenue goes to your Unity Ads account.",
+                                text = "Runs Unity Ads, AppLovin & Mintegral together via LevelPlay Mediation for highest eCPM bidding across Banner, Interstitial & Rewarded Video.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = TextSecondary
                             )
@@ -2525,6 +2525,20 @@ private fun AdminSettingsCard(
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        Surface(
+                            color = EmeraldWin.copy(alpha = 0.12f),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, EmeraldWin.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Mediation Adapters Active: Unity Ads + AppLovin + Mintegral (Auto Highest-Bid Auction). Enter your LevelPlay App Key above & link AppLovin + Mintegral inside the LevelPlay dashboard.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EmeraldWin,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,

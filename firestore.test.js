@@ -4166,5 +4166,93 @@ test("2X Refer Pass: admin config bounds, wallet-buy blocked, UPI deposit & admi
   }
 });
 
+test("ServerClock probe isolation and ₹49 2X Refer Pass admin approval", async () => {
+  const adminDb = adminContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@test.com", email_verified: true }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@test.com", email_verified: true }).firestore();
+
+  // Admin can write own serverClocks/{adminUid}, cannot write/read Alice's
+  await assertSucceeds(adminDb.collection("serverClocks").doc(ADMIN_UID).set({ ts: pastDate(500) }));
+  await assertFails(adminDb.collection("serverClocks").doc(ALICE_UID).set({ ts: pastDate(500) }));
+  await assertFails(bobDb.collection("serverClocks").doc(ALICE_UID).get());
+  await assertFails(aliceDb.collection("serverClocks").get());
+
+  await assertSucceeds(
+    adminDb.collection("settings").doc("app").set({
+      upiId: "firebattle@upi",
+      upiName: "Firebattle Esports",
+      adminPhone: "9876543210",
+      referralBonus: 10,
+      referPassEnabled: true,
+      referPassPrice: 49,
+      referPassDays: 30,
+      updatedAt: pastDate(10000),
+    })
+  );
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      email: "alice@test.com",
+      ign: "Alice49",
+      gameUid: "49494949",
+      phone: "9876543210",
+      wallet: 0,
+      winningBalance: 0,
+      referralCode: "FBALIC49",
+      referredByUid: "",
+      referredByCode: "",
+      referralCount: 0,
+      referralEarnings: 0,
+      referPassCount: 0,
+      referPassTotalSpent: 0,
+      createdAt: pastDate(10000),
+      updatedAt: pastDate(10000),
+    });
+  });
+
+  const buyTime = pastDate(1500);
+  const expTime = new Date(buyTime.getTime() + 30 * 24 * 60 * 60 * 1000);
+
+  await assertSucceeds(
+    aliceDb.collection("deposits").doc("dep_ref_49").set({
+      userId: ALICE_UID,
+      phone: "9876543210",
+      ign: "Alice49",
+      amount: 49,
+      utr: "UPIREF494949",
+      purpose: "REFER_PASS",
+      status: "Pending",
+      createdAt: buyTime,
+      updatedAt: buyTime,
+    })
+  );
+
+  const approve49 = adminDb.batch();
+  approve49.update(adminDb.collection("deposits").doc("dep_ref_49"), {
+    status: "Approved",
+    bonusAmount: 0,
+    updatedAt: buyTime,
+  });
+  approve49.set(adminDb.collection("referPasses").doc("refer_alice_49"), {
+    userId: ALICE_UID,
+    ign: "Alice49",
+    pricePaid: 49,
+    durationDays: 30,
+    depositId: "dep_ref_49",
+    purchasedAt: buyTime,
+    expiresAt: expTime,
+  });
+  approve49.update(adminDb.collection("users").doc(ALICE_UID), {
+    referPassExpiresAt: expTime,
+    referPassCount: 1,
+    referPassTotalSpent: 49,
+    lastReferPassId: "refer_alice_49",
+    updatedAt: buyTime,
+  });
+  await assertSucceeds(approve49.commit());
+});
+
+
 
 

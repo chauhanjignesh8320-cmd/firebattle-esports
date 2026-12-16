@@ -195,7 +195,7 @@ object UnityAdsController {
         val existing = levelPlayInterstitialAd
         if (existing != null && levelPlayInterstitialUnitId == adUnitId) {
             if (existing.isAdReady) {
-                _interstitialStatus.value = "LevelPlay Video Ready ✓"
+                _interstitialStatus.value = "LevelPlay Mediation Video Ready ✓"
                 return
             }
         }
@@ -207,7 +207,7 @@ object UnityAdsController {
                 levelPlayInterstitialUnitId = adUnitId
                 created.setListener(object : LevelPlayInterstitialAdListener {
                     override fun onAdLoaded(adInfo: LevelPlayAdInfo) {
-                        _interstitialStatus.value = "LevelPlay Video Ready ✓"
+                        _interstitialStatus.value = "LevelPlay Mediation Video Ready ✓"
                         if (showLevelPlayOnLoad) {
                             showLevelPlayOnLoad = false
                             val pendingAct = pendingActivityRef?.get()
@@ -258,7 +258,7 @@ object UnityAdsController {
         val existing = levelPlayRewardedAd
         if (existing != null && levelPlayRewardedUnitId == adUnitId) {
             if (existing.isAdReady) {
-                _rewardedStatus.value = "LevelPlay Rewarded Ready ✓"
+                _rewardedStatus.value = "LevelPlay Mediation Rewarded Ready ✓"
                 _isRewardedReady.value = true
                 return
             }
@@ -272,7 +272,7 @@ object UnityAdsController {
                 created.setListener(object : LevelPlayRewardedAdListener {
                     override fun onAdLoaded(adInfo: LevelPlayAdInfo) {
                         _isRewardedReady.value = true
-                        _rewardedStatus.value = "LevelPlay Rewarded Ready ✓"
+                        _rewardedStatus.value = "LevelPlay Mediation Rewarded Ready ✓"
                         if (showLevelPlayRewardedOnLoad) {
                             showLevelPlayRewardedOnLoad = false
                             val pendingAct = pendingRewardedActivityRef?.get()
@@ -339,6 +339,7 @@ object UnityAdsController {
                         levelPlayRewardedGrantedForShow = false
 
                         if (rewarded) {
+                            lastInterstitialShownAtMs = System.currentTimeMillis()
                             _rewardedStatus.value = "Rewarded Ad Completed ✓"
                             if (completedCb != null) {
                                 mainHandler.post { completedCb() }
@@ -804,6 +805,7 @@ object UnityAdsController {
                     isShowingRewarded = false
                     preloadRewarded(placementId)
                     if (state == UnityAds.UnityAdsShowCompletionState.COMPLETED) {
+                        lastInterstitialShownAtMs = System.currentTimeMillis()
                         _rewardedStatus.value = "Rewarded Ad Completed ($placementId) ✓"
                         mainHandler.post { onCompleted() }
                     } else {

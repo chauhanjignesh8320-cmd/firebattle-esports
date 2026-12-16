@@ -122,6 +122,8 @@ dependencies {
   implementation(libs.unity.ads)
   implementation(libs.levelplay.mediation)
   implementation(libs.levelplay.unity.adapter)
+  implementation(libs.levelplay.applovin.adapter)
+  implementation(libs.levelplay.mintegral.adapter)
   implementation(libs.play.services.ads.identifier)
   implementation(libs.play.services.appset)
   // implementation(libs.logging.interceptor)

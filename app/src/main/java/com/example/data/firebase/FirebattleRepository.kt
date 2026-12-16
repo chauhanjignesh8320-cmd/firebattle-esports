@@ -26,6 +26,7 @@ import com.example.data.model.OwnerPayout
 import com.example.data.model.ReferPassPurchase
 import com.example.data.model.ReferralMilestoneClaim
 import com.example.data.model.ReferralRecord
+import com.example.data.model.ServerClock
 import com.example.data.model.TaskClaim
 import com.example.data.model.TournamentMatch
 import com.example.data.model.UserProfile
@@ -43,6 +44,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -66,6 +68,32 @@ class FirebattleRepository(
     private fun requireUserId(): String {
         return auth.currentUser?.uid?.takeIf { it.isNotBlank() }
             ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+    }
+
+    private suspend fun fetchServerTimeMs(uid: String): Long {
+        val clockRef = db.collection("serverClocks").document(uid)
+        return try {
+            clockRef.set(mapOf("ts" to FieldValue.serverTimestamp())).await()
+            val snap = clockRef.get(Source.SERVER).await()
+            val serverMs = snap.getTimestamp("ts")?.toDate()?.time
+            if (serverMs != null && serverMs > 0L) {
+                ServerClock.updateFromServerMillis(serverMs)
+                serverMs
+            } else {
+                ServerClock.nowMillis()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            ServerClock.nowMillis()
+        }
+    }
+
+    suspend fun syncServerClockIfNeeded() {
+        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() } ?: return
+        if (!ServerClock.isSynced()) {
+            fetchServerTimeMs(uid)
+        }
     }
 
     private fun handleStreamError(error: Throwable, op: OperationType, path: String, expectedUid: String): Nothing {
@@ -788,6 +816,9 @@ class FirebattleRepository(
             }
             val trimmedIgn = profile.ign.trim().take(30)
             val cleanIgn = if (trimmedIgn.length < 2) "Player" else trimmedIgn
+            if (!ServerClock.isSynced()) {
+                fetchServerTimeMs(uid)
+            }
             val bonuses = applyReferralCodeInternal(uid, cleanIgn, cleanCode)
             Result.success(bonuses)
         } catch (e: CancellationException) {
@@ -829,7 +860,7 @@ class FirebattleRepository(
             if (bonus <= 0L) throw IllegalStateException("Referral rewards are currently paused by the organizer.")
 
             val referrerPassExpMs = referrerSnap.getTimestamp("referPassExpiresAt")?.toDate()?.time ?: 0L
-            val referrerHasPass = referrerPassExpMs > System.currentTimeMillis() + 5_000L
+            val referrerHasPass = referrerPassExpMs > ServerClock.nowMillis() + 5_000L
             val referrerBonus = if (referrerHasPass) (bonus * 2L).coerceAtMost(2000L) else bonus
 
             val selfWallet = selfSnap.getLong("wallet") ?: 0L
@@ -1049,7 +1080,7 @@ class FirebattleRepository(
             val userSnap = db.collection("users").document(uid).get().await()
             if (!userSnap.exists()) throw IllegalStateException("Player profile not found.")
 
-            val nowMs = System.currentTimeMillis()
+            val nowMs = if (ServerClock.isSynced()) ServerClock.nowMillis() else fetchServerTimeMs(uid)
             val exactPrice = when (cleanPurpose) {
                 DEPOSIT_PURPOSE_VIP_PASS -> {
                     val enabled = if (settingsSnap.exists()) settingsSnap.getBoolean("vipPassEnabled") ?: true else true
@@ -1132,7 +1163,7 @@ class FirebattleRepository(
                 } else {
                     0L
                 }
-                val isVip = (userSnap.getTimestamp("vipExpiresAt")?.toDate()?.time ?: 0L) > System.currentTimeMillis()
+                val isVip = (userSnap.getTimestamp("vipExpiresAt")?.toDate()?.time ?: 0L) > ServerClock.nowMillis()
                 val effectiveFeePercent = if (isVip) baseFeePercent / 2L else baseFeePercent
 
                 if (amount < minWithdrawal) {
@@ -1620,8 +1651,13 @@ class FirebattleRepository(
     suspend fun approveDepositAtomic(deposit: DepositRequest): Result<Long> {
         val path = "deposits/${deposit.id}"
         return try {
-            requireUserId()
+            val uid = requireUserId()
             require(deposit.id.isNotBlank() && deposit.userId.isNotBlank()) { "Invalid deposit record." }
+            val serverNowMs = if (deposit.isPassOrder) {
+                fetchServerTimeMs(uid)
+            } else {
+                ServerClock.nowMillis()
+            }
 
             val depRef = db.collection("deposits").document(deposit.id)
             val userRef = db.collection("users").document(deposit.userId)
@@ -1639,7 +1675,7 @@ class FirebattleRepository(
 
                 val amount = depSnap.getLong("amount") ?: 0L
                 val purpose = (depSnap.getString("purpose") ?: DEPOSIT_PURPOSE_WALLET).trim().uppercase()
-                val nowMs = System.currentTimeMillis()
+                val nowMs = serverNowMs
                 val trimmedIgn = (userSnap.getString("ign") ?: deposit.ign).trim().take(30)
                 val cleanIgn = if (trimmedIgn.length < 2) "Player" else trimmedIgn
 
@@ -2291,7 +2327,7 @@ class FirebattleRepository(
                     if (nowMs - lastClaimMs < 4_500L) {
                         throw IllegalStateException("Please wait a few seconds before claiming again.")
                     }
-                    val isVip = (userSnap.getTimestamp("vipExpiresAt")?.toDate()?.time ?: 0L) > nowMs
+                    val isVip = (userSnap.getTimestamp("vipExpiresAt")?.toDate()?.time ?: 0L) > ServerClock.nowMillis()
                     val existingScratchStart = bonusSnap.getTimestamp("scratchDayStartAt")
                     val scratchStartMs = existingScratchStart?.toDate()?.time ?: 0L
                     val isNewWindow = existingScratchStart == null || (nowMs - scratchStartMs) >= 86_402_000L
@@ -2435,7 +2471,7 @@ class FirebattleRepository(
 
                 if (cleanTrack == "PRO") {
                     val vipMs = userSnap.getTimestamp("vipExpiresAt")?.toDate()?.time ?: 0L
-                    if (vipMs <= System.currentTimeMillis()) {
+                    if (vipMs <= ServerClock.nowMillis()) {
                         throw IllegalStateException("PRO VIP Battle Pass required to claim PRO track rewards!")
                     }
                 }
@@ -2962,6 +2998,12 @@ class FirebattleRepository(
                         "lastActiveAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
+            }
+            val serverTsMs = runCatching {
+                docRef.get(Source.SERVER).await().getTimestamp("lastActiveAt")?.toDate()?.time
+            }.getOrNull()
+            if (serverTsMs != null && serverTsMs > 0L) {
+                ServerClock.updateFromServerMillis(serverTsMs)
             }
             Result.success(Unit)
         } catch (e: CancellationException) {

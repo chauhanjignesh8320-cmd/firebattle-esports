@@ -1400,5 +1400,17 @@ service cloud.firestore {
                        canCreatePassClaimDoc(claimId, request.auth.uid, incoming());
       allow update, delete: if false;
     }
+
+    match /serverClocks/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
+      allow create, update: if isSignedIn() &&
+                               isValidId(uid) &&
+                               request.auth.uid == uid &&
+                               incoming().keys().hasAll(['ts']) &&
+                               incoming().keys().hasOnly(['ts']) &&
+                               incoming().ts is timestamp &&
+                               incoming().ts <= request.time;
+      allow list, delete: if false;
+    }
   }
 }

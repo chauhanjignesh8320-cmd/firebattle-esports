@@ -44,6 +44,8 @@ zxingCore = "3.5.3"
 unityAds = "4.14.2"
 levelplayMediation = "9.8.0"
 levelplayUnityAdapter = "5.16.0"
+levelplayApplovinAdapter = "5.12.0"
+levelplayMintegralAdapter = "5.26.0"
 playServicesAdsIdentifier = "18.1.0"
 playServicesAppset = "16.0.0"
 
@@ -105,6 +107,8 @@ zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxingCo
 unity-ads = { group = "com.unity3d.ads", name = "unity-ads", version.ref = "unityAds" }
 levelplay-mediation = { group = "com.unity3d.ads-mediation", name = "mediation-sdk", version.ref = "levelplayMediation" }
 levelplay-unity-adapter = { group = "com.unity3d.ads-mediation", name = "unityads-adapter", version.ref = "levelplayUnityAdapter" }
+levelplay-applovin-adapter = { group = "com.unity3d.ads-mediation", name = "applovin-adapter", version.ref = "levelplayApplovinAdapter" }
+levelplay-mintegral-adapter = { group = "com.unity3d.ads-mediation", name = "mintegral-adapter", version.ref = "levelplayMintegralAdapter" }
 play-services-ads-identifier = { group = "com.google.android.gms", name = "play-services-ads-identifier", version.ref = "playServicesAdsIdentifier" }
 play-services-appset = { group = "com.google.android.gms", name = "play-services-appset", version.ref = "playServicesAppset" }
 

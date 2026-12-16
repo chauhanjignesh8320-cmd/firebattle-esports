@@ -320,6 +320,10 @@ private fun AuthenticatedArenaShell(
 
     LaunchedEffect(currentUserId) {
         ensureRoomAlertChannel(context)
+        if (!currentUserId.isNullOrBlank()) {
+            val databaseId = context.getString(R.string.firestore_database_id)
+            FirebattleRepository(FirebaseFirestore.getInstance(databaseId)).syncServerClockIfNeeded()
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !askedNotificationPermission) {
             val granted = ContextCompat.checkSelfPermission(
                 context,

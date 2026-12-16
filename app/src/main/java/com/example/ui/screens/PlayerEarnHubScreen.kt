@@ -64,6 +64,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ads.UnityAdsController
 import com.example.ads.UnityBannerAdSlot
 import com.example.data.model.AdRewardState
 import com.example.data.model.AppSettings
@@ -74,6 +75,7 @@ import com.example.data.model.DepositRequest
 import com.example.data.model.MatchRegistration
 import com.example.data.model.ReferralMilestoneClaim
 import com.example.data.model.SQUAD_MILESTONE_TIERS
+import com.example.data.model.ServerClock
 import com.example.data.model.TaskClaim
 import com.example.data.model.UserProfile
 import com.example.data.model.buildReferralInviteLink
@@ -425,7 +427,7 @@ fun PlayerEarnHubScreen(
 
     BackHandler { onBackToHome() }
 
-    val nowMs = System.currentTimeMillis()
+    val nowMs = ServerClock.nowMillis()
     val isVip = profile.isVipActive(nowMs)
     val adsWatchedToday = (adRewardState?.effectiveAdsWatchedToday(nowMs) ?: 0L)
         .coerceIn(0L, settings.dailyAdLimit.coerceAtLeast(1L))
@@ -725,7 +727,10 @@ fun PlayerEarnHubScreen(
                         dailyBonusState = dailyBonusState,
                         isBusy = isBusy,
                         darkTheme = true,
-                        onClaimCheckIn = onClaimDailyCheckIn
+                        onClaimCheckIn = {
+                            onClaimDailyCheckIn()
+                            UnityAdsController.maybeShowInterstitial(context, settings)
+                        }
                     )
                 }
             }
@@ -837,7 +842,10 @@ fun PlayerEarnHubScreen(
             isBusy = isBusy,
             onClaimSpinReward = onClaimSpinReward,
             onFeedback = onCopyFeedback,
-            onDismiss = { showSpinWheelDialog = false }
+            onDismiss = {
+                showSpinWheelDialog = false
+                UnityAdsController.maybeShowInterstitial(context, settings)
+            }
         )
     }
 
@@ -847,7 +855,10 @@ fun PlayerEarnHubScreen(
             isBusy = isBusy,
             onClaimScratch = onClaimScratchReward,
             onFeedback = onCopyFeedback,
-            onDismiss = { showScratchDialog = false },
+            onDismiss = {
+                showScratchDialog = false
+                UnityAdsController.maybeShowInterstitial(context, settings)
+            },
             isVip = isVip
         )
     }
