@@ -1949,6 +1949,7 @@ class FirebattleRepository(
         }
         val path = "adRewardStates/$uid"
         return try {
+            val serverNowMs = if (ServerClock.isSynced()) ServerClock.nowMillis() else fetchServerTimeMs(uid)
             val settingsRef = db.collection("settings").document("app")
             val userRef = db.collection("users").document(uid)
             val adStateRef = db.collection("adRewardStates").document(uid)
@@ -1993,18 +1994,19 @@ class FirebattleRepository(
                         )
                     )
                 } else {
-                    val nowMs = System.currentTimeMillis()
+                    val nowMs = max(serverNowMs, ServerClock.nowMillis())
                     val lastRewardMs = adSnap.getTimestamp("lastAdRewardAt")?.toDate()?.time ?: 0L
                     if (nowMs - lastRewardMs < 5_000L) {
                         throw IllegalStateException("Please wait a few seconds before claiming the next ad reward.")
                     }
                     val existingDayStart = adSnap.getTimestamp("dayStartAt")
                     val dayStartMs = existingDayStart?.toDate()?.time ?: 0L
-                    val isNewWindow = existingDayStart == null || (nowMs - dayStartMs) >= 86_402_000L
+                    val isNewWindow = existingDayStart == null ||
+                        AdRewardState.istDayIndex(nowMs) > AdRewardState.istDayIndex(dayStartMs)
                     val prevWatchedToday = adSnap.getLong("adsWatchedToday") ?: 0L
                     val newWatchedToday = if (isNewWindow) 1L else prevWatchedToday + 1L
                     if (newWatchedToday > dailyLimit) {
-                        throw IllegalStateException("Daily limit of $dailyLimit ads reached! Come back after 24 hours.")
+                        throw IllegalStateException("Daily limit of $dailyLimit ads reached! Next $dailyLimit ads unlock at 12:00 AM tonight.")
                     }
                     val prevTotalWatched = adSnap.getLong("totalAdsWatched") ?: 0L
                     val prevTotalEarnings = adSnap.getLong("totalAdEarnings") ?: 0L

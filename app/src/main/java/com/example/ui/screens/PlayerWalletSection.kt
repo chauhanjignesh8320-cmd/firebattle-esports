@@ -56,7 +56,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -86,10 +88,12 @@ import com.example.data.model.BooyahPassClaim
 import com.example.data.model.DailyBonusState
 import com.example.data.model.DepositRequest
 import com.example.data.model.MatchRegistration
+import com.example.data.model.ServerClock
 import com.example.data.model.TaskClaim
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.model.WithdrawalRequest
+import kotlinx.coroutines.delay
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.UpiQrPaymentCard
 import com.example.ui.components.formatTimestampShort
@@ -1496,9 +1500,17 @@ internal fun WatchAdEarnCard(
     val isRewardedReady by UnityAdsController.isRewardedReady.collectAsStateWithLifecycle()
     val rewardedStatus by UnityAdsController.rewardedStatus.collectAsStateWithLifecycle()
 
+    var nowMs by remember { mutableLongStateOf(ServerClock.nowMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowMs = ServerClock.nowMillis()
+            delay(30_000L)
+        }
+    }
+
     val dailyLimit = settings.dailyAdLimit.coerceAtLeast(1L)
     val rewardPerAd = settings.adRewardAmount.coerceAtLeast(1L)
-    val watchedToday = (adRewardState?.effectiveAdsWatchedToday() ?: 0L).coerceIn(0L, dailyLimit)
+    val watchedToday = (adRewardState?.effectiveAdsWatchedToday(nowMs) ?: 0L).coerceIn(0L, dailyLimit)
     val remainingToday = (dailyLimit - watchedToday).coerceAtLeast(0L)
     val earnedToday = watchedToday * rewardPerAd
     val maxDailyBonus = dailyLimit * rewardPerAd
@@ -1572,7 +1584,7 @@ internal fun WatchAdEarnCard(
                         }
                     }
                     Text(
-                        text = "Watch up to $dailyLimit ads/day • ₹$maxDailyBonus daily Bonus for Tournaments & Matches",
+                        text = "Watch up to $dailyLimit ads/day (resets 12:00 AM) • ₹$maxDailyBonus daily Bonus for Tournaments & Matches",
                         style = MaterialTheme.typography.bodySmall,
                         color = subtitleColor
                     )
@@ -1610,7 +1622,7 @@ internal fun WatchAdEarnCard(
             }
 
             if (remainingToday == 0L) {
-                val resetMs = adRewardState?.millisUntilReset() ?: 0L
+                val resetMs = adRewardState?.millisUntilReset(nowMs) ?: 0L
                 val totalMins = ((resetMs + 59_999L) / 60_000L).coerceAtLeast(1L)
                 val hours = totalMins / 60L
                 val mins = totalMins % 60L
@@ -1621,7 +1633,7 @@ internal fun WatchAdEarnCard(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "✓ Daily limit of $dailyLimit ads completed! Next ads unlock in $resetText.",
+                        text = "✓ Daily limit of $dailyLimit ads completed! Next $dailyLimit ads unlock at 12:00 AM (in $resetText).",
                         style = MaterialTheme.typography.labelMedium,
                         color = if (darkTheme) CoinGold else ArenaInkDark,
                         fontWeight = FontWeight.Bold,

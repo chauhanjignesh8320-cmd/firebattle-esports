@@ -86,12 +86,12 @@ service cloud.firestore {
              (!('referralCount' in data) || (data.referralCount is int && data.referralCount >= 0 && data.referralCount <= 100000)) &&
              (!('referralEarnings' in data) || (data.referralEarnings is int && data.referralEarnings >= 0 && data.referralEarnings <= 10000000)) &&
              (!('lastLudoRoomId' in data) || isValidId(data.lastLudoRoomId)) &&
-             (!('vipExpiresAt' in data) || data.vipExpiresAt is timestamp) &&
+             (!('vipExpiresAt' in data) || data.vipExpiresAt == null || data.vipExpiresAt is timestamp) &&
              (!('vipPassCount' in data) || (data.vipPassCount is int && data.vipPassCount >= 0 && data.vipPassCount <= 100000)) &&
              (!('vipTotalSpent' in data) || (data.vipTotalSpent is int && data.vipTotalSpent >= 0 && data.vipTotalSpent <= 10000000)) &&
              (!('lastVipPassId' in data) || isValidId(data.lastVipPassId)) &&
              (!('lastPassClaimId' in data) || isValidId(data.lastPassClaimId)) &&
-             (!('referPassExpiresAt' in data) || data.referPassExpiresAt is timestamp) &&
+             (!('referPassExpiresAt' in data) || data.referPassExpiresAt == null || data.referPassExpiresAt is timestamp) &&
              (!('referPassCount' in data) || (data.referPassCount is int && data.referPassCount >= 0 && data.referPassCount <= 100000)) &&
              (!('referPassTotalSpent' in data) || (data.referPassTotalSpent is int && data.referPassTotalSpent >= 0 && data.referPassTotalSpent <= 10000000)) &&
              (!('lastReferPassId' in data) || isValidId(data.lastReferPassId));
@@ -253,21 +253,22 @@ service cloud.firestore {
              data.lastAdRewardAt is timestamp;
     }
 
-    function isValidAdRewardWalletIncrement(userId) {
+    function isValidAdRewardWalletIncrement(userId, d, prev) {
       let adPath = /databases/$(database)/documents/adRewardStates/$(userId);
       return existsAfter(adPath) &&
-             isValidAdRewardWalletPayload(userId, exists(adPath), getAfter(adPath).data);
+             isValidAdRewardWalletPayload(userId, exists(adPath), getAfter(adPath).data, d, prev);
     }
 
-    function isValidAdRewardWalletPayload(userId, hasPrior, adAfter) {
+    function isValidAdRewardWalletPayload(userId, hasPrior, adAfter, d, prev) {
+      let adPrev = hasPrior ? get(/databases/$(database)/documents/adRewardStates/$(userId)).data : {};
       return adAfter.userId == userId &&
              adAfter.lastRewardAmount >= 1 &&
              adAfter.lastRewardAmount <= 10 &&
              (!hasPrior
                ? (adAfter.totalAdsWatched == 1 && adAfter.adsWatchedToday == 1)
-               : (adAfter.lastAdRewardAt > get(/databases/$(database)/documents/adRewardStates/$(userId)).data.lastAdRewardAt &&
-                  adAfter.totalAdsWatched == get(/databases/$(database)/documents/adRewardStates/$(userId)).data.totalAdsWatched + 1)) &&
-             incoming().wallet == existing().wallet + adAfter.lastRewardAmount;
+               : (adAfter.lastAdRewardAt > adPrev.lastAdRewardAt &&
+                  adAfter.totalAdsWatched == adPrev.totalAdsWatched + 1)) &&
+             d.wallet == prev.wallet + adAfter.lastRewardAmount;
     }
 
     function isValidDailyBonusState(data) {
@@ -291,21 +292,22 @@ service cloud.firestore {
              data.totalClaimCount is int && data.totalClaimCount >= 1 && data.totalClaimCount <= 2000000;
     }
 
-    function isValidDailyBonusWalletIncrement(userId) {
+    function isValidDailyBonusWalletIncrement(userId, d, prev) {
       let bonusPath = /databases/$(database)/documents/dailyBonusStates/$(userId);
       return existsAfter(bonusPath) &&
-             isValidDailyBonusWalletPayload(userId, exists(bonusPath), getAfter(bonusPath).data);
+             isValidDailyBonusWalletPayload(userId, exists(bonusPath), getAfter(bonusPath).data, d, prev);
     }
 
-    function isValidDailyBonusWalletPayload(userId, hasPrior, bonusAfter) {
+    function isValidDailyBonusWalletPayload(userId, hasPrior, bonusAfter, d, prev) {
+      let bonusPrev = hasPrior ? get(/databases/$(database)/documents/dailyBonusStates/$(userId)).data : {};
       return bonusAfter.userId == userId &&
              bonusAfter.lastClaimAmount >= 1 &&
              bonusAfter.lastClaimAmount <= 50 &&
              (!hasPrior
                ? (bonusAfter.totalClaimCount == 1)
-               : (bonusAfter.lastClaimAt > get(/databases/$(database)/documents/dailyBonusStates/$(userId)).data.lastClaimAt &&
-                  bonusAfter.totalClaimCount == get(/databases/$(database)/documents/dailyBonusStates/$(userId)).data.totalClaimCount + 1)) &&
-             incoming().wallet == existing().wallet + bonusAfter.lastClaimAmount;
+               : (bonusAfter.lastClaimAt > bonusPrev.lastClaimAt &&
+                  bonusAfter.totalClaimCount == bonusPrev.totalClaimCount + 1)) &&
+             d.wallet == prev.wallet + bonusAfter.lastClaimAmount;
     }
 
     function isValidCheckInCreate(d, settings) {
@@ -438,9 +440,13 @@ service cloud.firestore {
     function isUserVipActive(userId) {
       let userPath = /databases/$(database)/documents/users/$(userId);
       return exists(userPath) &&
-             'vipExpiresAt' in get(userPath).data &&
-             get(userPath).data.vipExpiresAt is timestamp &&
-             get(userPath).data.vipExpiresAt > request.time;
+             isVipTimestampActive(get(userPath).data);
+    }
+
+    function isVipTimestampActive(userData) {
+      return 'vipExpiresAt' in userData &&
+             userData.vipExpiresAt is timestamp &&
+             userData.vipExpiresAt > request.time;
     }
 
     function effectiveWithdrawalFeePercent(userId, baseFeePct) {
@@ -451,17 +457,18 @@ service cloud.firestore {
       let vipActive = isUserVipActive(userId);
       let hasScratched = 'scratchDayStartAt' in prev;
       let nextScratchWindow = !hasScratched || request.time >= prev.scratchDayStartAt + duration.value(24, 'h');
+      let nextScratchesToday = d.get('scratchesToday', 0);
       let secondVipScratch = vipActive &&
                              !nextScratchWindow &&
                              hasScratched &&
                              prev.get('scratchesToday', 0) == 1 &&
                              d.scratchDayStartAt == prev.scratchDayStartAt &&
-                             d.get('scratchesToday', 0) == 2;
+                             nextScratchesToday == 2;
       return 'scratchDayStartAt' in d &&
              d.scratchDayStartAt <= request.time &&
              ((nextScratchWindow &&
                (!hasScratched || d.scratchDayStartAt >= prev.scratchDayStartAt + duration.value(24, 'h')) &&
-               d.get('scratchesToday', 0) == 1) ||
+               nextScratchesToday == 1) ||
               secondVipScratch) &&
              d.get('totalScratches', 0) == prev.get('totalScratches', 0) + 1 &&
              d.lastClaimAmount >= 1 && d.lastClaimAmount <= 10 &&
@@ -492,24 +499,27 @@ service cloud.firestore {
              d.totalClaimCount == prev.totalClaimCount + 1 &&
              request.time >= prev.lastClaimAt + duration.value(4, 's') &&
              changed.hasOnly(['streakCount', 'lastCheckInAt', 'totalCheckIns', 'totalStreakEarnings', 'spinDayStartAt', 'freeSpinsToday', 'adSpinsToday', 'totalSpins', 'totalSpinEarnings', 'scratchDayStartAt', 'scratchesToday', 'totalScratches', 'totalScratchEarnings', 'lastClaimType', 'lastClaimAmount', 'lastClaimAt', 'totalClaimCount']) &&
-             ((d.lastClaimType == 'CHECKIN' && isValidCheckInUpdate(d, prev, changed, settings)) ||
-              ((d.lastClaimType == 'SPIN_FREE' || d.lastClaimType == 'SPIN_AD') && isValidSpinUpdate(d, prev, changed, settings)) ||
-              (d.lastClaimType == 'SCRATCH_FREE' && isValidScratchUpdate(userId, d, prev, changed))) &&
+             (d.lastClaimType == 'CHECKIN'
+               ? isValidCheckInUpdate(d, prev, changed, settings)
+               : (d.lastClaimType == 'SCRATCH_FREE'
+                 ? isValidScratchUpdate(userId, d, prev, changed)
+                 : ((d.lastClaimType == 'SPIN_FREE' || d.lastClaimType == 'SPIN_AD') &&
+                    isValidSpinUpdate(d, prev, changed, settings)))) &&
              getAfter(userRef).data.wallet == get(userRef).data.wallet + d.lastClaimAmount;
     }
 
-    function isMilestoneClaimedJustNow(userId, tierStr) {
+    function isMilestoneClaimedJustNow(userId, tierStr, d, prev) {
       let p = /databases/$(database)/documents/referralMilestones/$(userId + '_' + tierStr);
       return !exists(p) &&
              existsAfter(p) &&
-             incoming().wallet == existing().wallet + getAfter(p).data.bonusAmount;
+             d.wallet == prev.wallet + getAfter(p).data.bonusAmount;
     }
 
-    function isValidReferralMilestoneWalletIncrement(userId) {
-      return isMilestoneClaimedJustNow(userId, '1') ||
-             isMilestoneClaimedJustNow(userId, '3') ||
-             isMilestoneClaimedJustNow(userId, '5') ||
-             isMilestoneClaimedJustNow(userId, '10');
+    function isValidReferralMilestoneWalletIncrement(userId, d, prev) {
+      return isMilestoneClaimedJustNow(userId, '1', d, prev) ||
+             isMilestoneClaimedJustNow(userId, '3', d, prev) ||
+             isMilestoneClaimedJustNow(userId, '5', d, prev) ||
+             isMilestoneClaimedJustNow(userId, '10', d, prev);
     }
 
     function isValidVipPass(data) {
@@ -522,31 +532,36 @@ service cloud.firestore {
              data.expiresAt is timestamp;
     }
 
-    function isAdminVipPassActivationUserUpdate(userId) {
+    function isAdminVipPassActivationUserUpdate(userId, d, prev, changed) {
+      let passPath = /databases/$(database)/documents/vipPasses/$(d.lastVipPassId);
       return isAdmin() &&
-             incoming().diff(existing()).affectedKeys().hasOnly(['vipExpiresAt', 'vipPassCount', 'vipTotalSpent', 'lastVipPassId', 'updatedAt']) &&
-             incoming().wallet == existing().wallet &&
-             incoming().get('winningBalance', 0) == existing().get('winningBalance', 0) &&
-             'lastVipPassId' in incoming() &&
-             isValidId(incoming().lastVipPassId) &&
-             !exists(/databases/$(database)/documents/vipPasses/$(incoming().lastVipPassId)) &&
-             existsAfter(/databases/$(database)/documents/vipPasses/$(incoming().lastVipPassId)) &&
-             isAdminVipPassActivationPayload(userId, getAfter(/databases/$(database)/documents/vipPasses/$(incoming().lastVipPassId)).data);
+             changed.hasOnly(['vipExpiresAt', 'vipPassCount', 'vipTotalSpent', 'lastVipPassId', 'updatedAt']) &&
+             d.wallet == prev.wallet &&
+             d.get('winningBalance', 0) == prev.get('winningBalance', 0) &&
+             'lastVipPassId' in d &&
+             isValidId(d.lastVipPassId) &&
+             !exists(passPath) &&
+             existsAfter(passPath) &&
+             isAdminVipPassActivationPayload(userId, d, prev, getAfter(passPath).data);
     }
 
-    function isAdminVipPassActivationPayload(userId, passAfter) {
+    function isAdminVipPassActivationPayload(userId, d, prev, passAfter) {
       return passAfter.userId == userId &&
-             incoming().vipExpiresAt == passAfter.expiresAt &&
-             incoming().vipPassCount == existing().get('vipPassCount', 0) + 1 &&
-             incoming().vipTotalSpent == existing().get('vipTotalSpent', 0) + passAfter.pricePaid;
+             d.vipExpiresAt == passAfter.expiresAt &&
+             d.vipPassCount == prev.get('vipPassCount', 0) + 1 &&
+             d.vipTotalSpent == prev.get('vipTotalSpent', 0) + passAfter.pricePaid;
     }
 
     function isUserReferPassActive(userId) {
       let userPath = /databases/$(database)/documents/users/$(userId);
       return exists(userPath) &&
-             'referPassExpiresAt' in get(userPath).data &&
-             get(userPath).data.referPassExpiresAt is timestamp &&
-             get(userPath).data.referPassExpiresAt > request.time;
+             isReferPassTimestampActive(get(userPath).data);
+    }
+
+    function isReferPassTimestampActive(userData) {
+      return 'referPassExpiresAt' in userData &&
+             userData.referPassExpiresAt is timestamp &&
+             userData.referPassExpiresAt > request.time;
     }
 
     function isValidReferPass(data) {
@@ -559,23 +574,24 @@ service cloud.firestore {
              data.expiresAt is timestamp;
     }
 
-    function isAdminReferPassActivationUserUpdate(userId) {
+    function isAdminReferPassActivationUserUpdate(userId, d, prev, changed) {
+      let passPath = /databases/$(database)/documents/referPasses/$(d.lastReferPassId);
       return isAdmin() &&
-             incoming().diff(existing()).affectedKeys().hasOnly(['referPassExpiresAt', 'referPassCount', 'referPassTotalSpent', 'lastReferPassId', 'updatedAt']) &&
-             incoming().wallet == existing().wallet &&
-             incoming().get('winningBalance', 0) == existing().get('winningBalance', 0) &&
-             'lastReferPassId' in incoming() &&
-             isValidId(incoming().lastReferPassId) &&
-             !exists(/databases/$(database)/documents/referPasses/$(incoming().lastReferPassId)) &&
-             existsAfter(/databases/$(database)/documents/referPasses/$(incoming().lastReferPassId)) &&
-             isAdminReferPassActivationPayload(userId, getAfter(/databases/$(database)/documents/referPasses/$(incoming().lastReferPassId)).data);
+             changed.hasOnly(['referPassExpiresAt', 'referPassCount', 'referPassTotalSpent', 'lastReferPassId', 'updatedAt']) &&
+             d.wallet == prev.wallet &&
+             d.get('winningBalance', 0) == prev.get('winningBalance', 0) &&
+             'lastReferPassId' in d &&
+             isValidId(d.lastReferPassId) &&
+             !exists(passPath) &&
+             existsAfter(passPath) &&
+             isAdminReferPassActivationPayload(userId, d, prev, getAfter(passPath).data);
     }
 
-    function isAdminReferPassActivationPayload(userId, passAfter) {
+    function isAdminReferPassActivationPayload(userId, d, prev, passAfter) {
       return passAfter.userId == userId &&
-             incoming().referPassExpiresAt == passAfter.expiresAt &&
-             incoming().referPassCount == existing().get('referPassCount', 0) + 1 &&
-             incoming().referPassTotalSpent == existing().get('referPassTotalSpent', 0) + passAfter.pricePaid;
+             d.referPassExpiresAt == passAfter.expiresAt &&
+             d.referPassCount == prev.get('referPassCount', 0) + 1 &&
+             d.referPassTotalSpent == prev.get('referPassTotalSpent', 0) + passAfter.pricePaid;
     }
 
     function booyahRequiredXp(tier) {
@@ -598,18 +614,24 @@ service cloud.firestore {
       return refXp + bonusXp + adXp;
     }
 
-    function isValidPassClaimUserUpdate(userId) {
-      return incoming().diff(existing()).affectedKeys().hasOnly(['wallet', 'lastPassClaimId', 'updatedAt']) &&
-             'lastPassClaimId' in incoming() &&
-             isValidId(incoming().lastPassClaimId) &&
-             !exists(/databases/$(database)/documents/passClaims/$(incoming().lastPassClaimId)) &&
-             existsAfter(/databases/$(database)/documents/passClaims/$(incoming().lastPassClaimId)) &&
-             getAfter(/databases/$(database)/documents/passClaims/$(incoming().lastPassClaimId)).data.userId == userId &&
-             incoming().wallet == existing().wallet + getAfter(/databases/$(database)/documents/passClaims/$(incoming().lastPassClaimId)).data.bonusAmount;
+    function isValidPassClaimUserUpdate(userId, d, prev, changed) {
+      let claimPath = /databases/$(database)/documents/passClaims/$(d.lastPassClaimId);
+      return changed.hasOnly(['wallet', 'lastPassClaimId', 'updatedAt']) &&
+             'lastPassClaimId' in d &&
+             isValidId(d.lastPassClaimId) &&
+             !exists(claimPath) &&
+             existsAfter(claimPath) &&
+             isValidPassClaimUserPayload(userId, d, prev, getAfter(claimPath).data);
+    }
+
+    function isValidPassClaimUserPayload(userId, d, prev, claimAfter) {
+      return claimAfter.userId == userId &&
+             d.wallet == prev.wallet + claimAfter.bonusAmount;
     }
 
     function canAdminCreateVipPassDoc(passId, d) {
       let userRef = /databases/$(database)/documents/users/$(d.userId);
+      let userAfter = getAfter(userRef).data;
       let settings = exists(/databases/$(database)/documents/settings/app) ? get(/databases/$(database)/documents/settings/app).data : {};
       let expectedDays = settings.get('vipPassDays', 30);
       return isAdmin() &&
@@ -620,22 +642,27 @@ service cloud.firestore {
              d.expiresAt >= d.purchasedAt + duration.value(expectedDays * 24 - 24, 'h') &&
              d.expiresAt <= d.purchasedAt + duration.value(expectedDays * 24 + 24, 'h') &&
              exists(userRef) &&
-             !isUserVipActive(d.userId) &&
-             getAfter(userRef).data.vipExpiresAt == d.expiresAt &&
-             getAfter(userRef).data.lastVipPassId == passId &&
-             (!('depositId' in d) || (
-               isValidId(d.depositId) &&
-               exists(/databases/$(database)/documents/deposits/$(d.depositId)) &&
-               get(/databases/$(database)/documents/deposits/$(d.depositId)).data.userId == d.userId &&
-               get(/databases/$(database)/documents/deposits/$(d.depositId)).data.get('purpose', 'WALLET') == 'VIP_PASS' &&
-               get(/databases/$(database)/documents/deposits/$(d.depositId)).data.amount == d.pricePaid &&
-               get(/databases/$(database)/documents/deposits/$(d.depositId)).data.status == 'Pending' &&
-               getAfter(/databases/$(database)/documents/deposits/$(d.depositId)).data.status == 'Approved'
-             ));
+             !isVipTimestampActive(get(userRef).data) &&
+             userAfter.vipExpiresAt == d.expiresAt &&
+             userAfter.lastVipPassId == passId &&
+             (!('depositId' in d) || isValidLinkedPassDeposit(d.depositId, d.userId, d.pricePaid, 'VIP_PASS'));
+    }
+
+    function isValidLinkedPassDeposit(depositId, uid, pricePaid, expectedPurpose) {
+      let depRef = /databases/$(database)/documents/deposits/$(depositId);
+      let depBefore = get(depRef).data;
+      return isValidId(depositId) &&
+             exists(depRef) &&
+             depBefore.userId == uid &&
+             depBefore.get('purpose', 'WALLET') == expectedPurpose &&
+             depBefore.amount == pricePaid &&
+             depBefore.status == 'Pending' &&
+             getAfter(depRef).data.status == 'Approved';
     }
 
     function canAdminCreateReferPassDoc(passId, d) {
       let userRef = /databases/$(database)/documents/users/$(d.userId);
+      let userAfter = getAfter(userRef).data;
       let settings = exists(/databases/$(database)/documents/settings/app) ? get(/databases/$(database)/documents/settings/app).data : {};
       let expectedDays = settings.get('referPassDays', 30);
       return isAdmin() &&
@@ -646,18 +673,10 @@ service cloud.firestore {
              d.expiresAt >= d.purchasedAt + duration.value(expectedDays * 24 - 24, 'h') &&
              d.expiresAt <= d.purchasedAt + duration.value(expectedDays * 24 + 24, 'h') &&
              exists(userRef) &&
-             !isUserReferPassActive(d.userId) &&
-             getAfter(userRef).data.referPassExpiresAt == d.expiresAt &&
-             getAfter(userRef).data.lastReferPassId == passId &&
-             (!('depositId' in d) || (
-               isValidId(d.depositId) &&
-               exists(/databases/$(database)/documents/deposits/$(d.depositId)) &&
-               get(/databases/$(database)/documents/deposits/$(d.depositId)).data.userId == d.userId &&
-               get(/databases/$(database)/documents/deposits/$(d.depositId)).data.get('purpose', 'WALLET') == 'REFER_PASS' &&
-               get(/databases/$(database)/documents/deposits/$(d.depositId)).data.amount == d.pricePaid &&
-               get(/databases/$(database)/documents/deposits/$(d.depositId)).data.status == 'Pending' &&
-               getAfter(/databases/$(database)/documents/deposits/$(d.depositId)).data.status == 'Approved'
-             ));
+             !isReferPassTimestampActive(get(userRef).data) &&
+             userAfter.referPassExpiresAt == d.expiresAt &&
+             userAfter.lastReferPassId == passId &&
+             (!('depositId' in d) || isValidLinkedPassDeposit(d.depositId, d.userId, d.pricePaid, 'REFER_PASS'));
     }
 
     function canCreatePassClaimDoc(claimId, uid, d) {
@@ -676,6 +695,10 @@ service cloud.firestore {
              exists(userRef) &&
              getAfter(userRef).data.wallet == get(userRef).data.wallet + d.bonusAmount &&
              getAfter(userRef).data.lastPassClaimId == claimId;
+    }
+
+    function istDayIndex(ts) {
+      return int((ts.toMillis() + 19800000) / 86400000);
     }
 
     function canCreateAdRewardState(userId) {
@@ -710,7 +733,9 @@ service cloud.firestore {
       let rewardAmt = hasSettings ? settings.get('adRewardAmount', 1) : 1;
       let dailyLim = hasSettings ? settings.get('dailyAdLimit', 5) : 5;
       let adsOn = !hasSettings || settings.get('adsEnabled', false) == true;
-      let nextWindow = request.time >= existing().dayStartAt + duration.value(24, 'h');
+      let currentDay = istDayIndex(request.time);
+      let existingDay = istDayIndex(existing().dayStartAt);
+      let nextWindow = currentDay > existingDay;
       return isSignedIn() &&
              isValidId(userId) &&
              request.auth.uid == userId &&
@@ -726,7 +751,7 @@ service cloud.firestore {
              (!hasSettings || incoming().lastRewardAmount == rewardAmt) &&
              ((nextWindow &&
                incoming().adsWatchedToday == 1 &&
-               incoming().dayStartAt >= existing().dayStartAt + duration.value(24, 'h')) ||
+               istDayIndex(incoming().dayStartAt) == currentDay) ||
               (!nextWindow &&
                incoming().dayStartAt == existing().dayStartAt &&
                incoming().adsWatchedToday == existing().adsWatchedToday + 1 &&
@@ -797,88 +822,137 @@ service cloud.firestore {
                         existsAfter(/databases/$(database)/documents/referralCodes/$(incoming().referralCode))) &&
                        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
                        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
-      allow update: if isSignedIn() &&
-                       isValidId(userId) &&
-                       isValidUserProfile(incoming()) &&
-                       incoming().userId == existing().userId &&
-                       incoming().createdAt == existing().createdAt &&
-                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-                       (
-                         (incoming().diff(existing()).affectedKeys().hasOnly(['wallet', 'winningBalance', 'ign', 'gameUid', 'phone', 'updatedAt']) &&
-                          isAdmin()) ||
-                         (request.auth.uid == userId &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['ign', 'gameUid', 'phone', 'updatedAt']) &&
-                          incoming().wallet == existing().wallet) ||
-                         (request.auth.uid == userId &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['wallet', 'winningBalance', 'updatedAt']) &&
-                          incoming().wallet >= 0 &&
-                          incoming().wallet <= existing().wallet &&
-                          incoming().get('winningBalance', 0) >= 0 &&
-                          incoming().get('winningBalance', 0) <= existing().get('winningBalance', 0) &&
-                          incoming().get('winningBalance', 0) <= incoming().wallet) ||
-                         (request.auth.uid == userId &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['referralCode', 'referralCount', 'referralEarnings', 'referredByUid', 'referredByCode', 'updatedAt']) &&
-                          existing().get('referralCode', '') == '' &&
-                          isValidReferralCode(incoming().referralCode) &&
-                          incoming().wallet == existing().wallet &&
-                          incoming().get('referralCount', 0) == existing().get('referralCount', 0) &&
-                          incoming().get('referralEarnings', 0) == existing().get('referralEarnings', 0) &&
-                          incoming().get('referredByUid', '') == existing().get('referredByUid', '') &&
-                          incoming().get('referredByCode', '') == existing().get('referredByCode', '') &&
-                          existsAfter(/databases/$(database)/documents/referralCodes/$(incoming().referralCode))) ||
-                         (request.auth.uid == userId &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['wallet', 'referredByUid', 'referredByCode', 'updatedAt']) &&
-                          existing().get('referredByUid', '') == '' &&
-                          incoming().referredByUid is string &&
-                          incoming().referredByUid.size() >= 1 &&
-                          incoming().referredByUid != request.auth.uid &&
-                          isValidReferralCode(incoming().referredByCode) &&
-                          !exists(/databases/$(database)/documents/referrals/$(request.auth.uid)) &&
-                          existsAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)) &&
-                          getAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)).data.referrerUid == incoming().referredByUid &&
-                          getAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)).data.referrerCode == incoming().referredByCode &&
-                          incoming().wallet == existing().wallet + getAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)).data.bonusAmount) ||
-                         (request.auth.uid != userId &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['wallet', 'referralCount', 'referralEarnings', 'updatedAt']) &&
-                          !exists(/databases/$(database)/documents/referrals/$(request.auth.uid)) &&
-                          existsAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)) &&
-                          getAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)).data.referrerUid == userId &&
-                          incoming().wallet == existing().wallet + getAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)).data.get('referrerBonus', getAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)).data.bonusAmount) &&
-                          incoming().referralCount == existing().get('referralCount', 0) + 1 &&
-                          incoming().referralEarnings == existing().get('referralEarnings', 0) + getAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)).data.get('referrerBonus', getAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)).data.bonusAmount)) ||
-                         (request.auth.uid == userId &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['wallet', 'lastLudoRoomId', 'updatedAt']) &&
-                          'lastLudoRoomId' in incoming() &&
-                          isValidId(incoming().lastLudoRoomId) &&
-                          get(/databases/$(database)/documents/ludoRooms/$(incoming().lastLudoRoomId)).data.status == 'WAITING' &&
-                          get(/databases/$(database)/documents/ludoRooms/$(incoming().lastLudoRoomId)).data.hostUid == userId &&
-                          get(/databases/$(database)/documents/ludoRooms/$(incoming().lastLudoRoomId)).data.entry > 0 &&
-                          getAfter(/databases/$(database)/documents/ludoRooms/$(incoming().lastLudoRoomId)).data.status == 'CANCELLED' &&
-                          incoming().wallet == existing().wallet + get(/databases/$(database)/documents/ludoRooms/$(incoming().lastLudoRoomId)).data.entry) ||
-                         (incoming().diff(existing()).affectedKeys().hasOnly(['wallet', 'winningBalance', 'lastLudoRoomId', 'updatedAt']) &&
-                          'lastLudoRoomId' in incoming() &&
-                          isValidId(incoming().lastLudoRoomId) &&
-                          get(/databases/$(database)/documents/ludoRooms/$(incoming().lastLudoRoomId)).data.status == 'PLAYING' &&
-                          get(/databases/$(database)/documents/ludoRooms/$(incoming().lastLudoRoomId)).data.prizePaid == false &&
-                          get(/databases/$(database)/documents/ludoRooms/$(incoming().lastLudoRoomId)).data.prizePool > 0 &&
-                          (request.auth.uid == get(/databases/$(database)/documents/ludoRooms/$(incoming().lastLudoRoomId)).data.hostUid ||
-                           request.auth.uid == get(/databases/$(database)/documents/ludoRooms/$(incoming().lastLudoRoomId)).data.guestUid) &&
-                          getAfter(/databases/$(database)/documents/ludoRooms/$(incoming().lastLudoRoomId)).data.status == 'COMPLETED' &&
-                          getAfter(/databases/$(database)/documents/ludoRooms/$(incoming().lastLudoRoomId)).data.prizePaid == true &&
-                          getAfter(/databases/$(database)/documents/ludoRooms/$(incoming().lastLudoRoomId)).data.winnerUid == userId &&
-                          incoming().wallet == existing().wallet + get(/databases/$(database)/documents/ludoRooms/$(incoming().lastLudoRoomId)).data.prizePool &&
-                          incoming().winningBalance == existing().get('winningBalance', 0) + get(/databases/$(database)/documents/ludoRooms/$(incoming().lastLudoRoomId)).data.prizePool) ||
-                         (request.auth.uid == userId &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['wallet', 'updatedAt']) &&
-                          (isValidAdRewardWalletIncrement(userId) ||
-                           isValidDailyBonusWalletIncrement(userId) ||
-                           isValidReferralMilestoneWalletIncrement(userId))) ||
-                         (request.auth.uid == userId &&
-                          isValidPassClaimUserUpdate(userId)) ||
-                         isAdminVipPassActivationUserUpdate(userId) ||
-                         isAdminReferPassActivationUserUpdate(userId)
-                       );
+      allow update: if canUpdateUser(userId);
       allow delete: if false;
+    }
+
+    function isValidSelfSpendUserUpdate(d, prev, changed) {
+      return changed.hasOnly(['wallet', 'winningBalance', 'updatedAt']) &&
+             d.wallet >= 0 &&
+             d.wallet <= prev.wallet &&
+             d.get('winningBalance', 0) >= 0 &&
+             d.get('winningBalance', 0) <= prev.get('winningBalance', 0) &&
+             d.get('winningBalance', 0) <= d.wallet;
+    }
+
+    function isValidGenerateReferralCodeUserUpdate(d, prev, changed) {
+      return changed.hasOnly(['referralCode', 'referralCount', 'referralEarnings', 'referredByUid', 'referredByCode', 'updatedAt']) &&
+             prev.get('referralCode', '') == '' &&
+             isValidReferralCode(d.referralCode) &&
+             d.wallet == prev.wallet &&
+             d.get('referralCount', 0) == prev.get('referralCount', 0) &&
+             d.get('referralEarnings', 0) == prev.get('referralEarnings', 0) &&
+             d.get('referredByUid', '') == prev.get('referredByUid', '') &&
+             d.get('referredByCode', '') == prev.get('referredByCode', '') &&
+             existsAfter(/databases/$(database)/documents/referralCodes/$(d.referralCode));
+    }
+
+    function isValidApplyReferralUserUpdate(d, prev, changed) {
+      let refPath = /databases/$(database)/documents/referrals/$(request.auth.uid);
+      let refAfter = getAfter(refPath).data;
+      return changed.hasOnly(['wallet', 'referredByUid', 'referredByCode', 'updatedAt']) &&
+             prev.get('referredByUid', '') == '' &&
+             d.referredByUid is string &&
+             d.referredByUid.size() >= 1 &&
+             d.referredByUid != request.auth.uid &&
+             isValidReferralCode(d.referredByCode) &&
+             !exists(refPath) &&
+             existsAfter(refPath) &&
+             refAfter.referrerUid == d.referredByUid &&
+             refAfter.referrerCode == d.referredByCode &&
+             d.wallet == prev.wallet + refAfter.bonusAmount;
+    }
+
+    function isValidCreditReferrerUserUpdate(userId, d, prev, changed) {
+      let refPath = /databases/$(database)/documents/referrals/$(request.auth.uid);
+      let refAfter = getAfter(refPath).data;
+      let expectedBonus = refAfter.get('referrerBonus', refAfter.bonusAmount);
+      return changed.hasOnly(['wallet', 'referralCount', 'referralEarnings', 'updatedAt']) &&
+             !exists(refPath) &&
+             existsAfter(refPath) &&
+             refAfter.referrerUid == userId &&
+             d.wallet == prev.wallet + expectedBonus &&
+             d.referralCount == prev.get('referralCount', 0) + 1 &&
+             d.referralEarnings == prev.get('referralEarnings', 0) + expectedBonus;
+    }
+
+    function isValidLudoUserUpdate(userId, d, prev, changed, isSelf) {
+      let roomPath = /databases/$(database)/documents/ludoRooms/$(d.lastLudoRoomId);
+      let roomBefore = get(roomPath).data;
+      let roomAfter = getAfter(roomPath).data;
+      return 'lastLudoRoomId' in d &&
+             isValidId(d.lastLudoRoomId) &&
+             (
+               (isSelf &&
+                changed.hasOnly(['wallet', 'lastLudoRoomId', 'updatedAt']) &&
+                roomBefore.status == 'WAITING' &&
+                roomBefore.hostUid == userId &&
+                roomBefore.entry > 0 &&
+                roomAfter.status == 'CANCELLED' &&
+                d.wallet == prev.wallet + roomBefore.entry) ||
+               (changed.hasOnly(['wallet', 'winningBalance', 'lastLudoRoomId', 'updatedAt']) &&
+                roomBefore.status == 'PLAYING' &&
+                roomBefore.prizePaid == false &&
+                roomBefore.prizePool > 0 &&
+                (request.auth.uid == roomBefore.hostUid || request.auth.uid == roomBefore.guestUid) &&
+                roomAfter.status == 'COMPLETED' &&
+                roomAfter.prizePaid == true &&
+                roomAfter.winnerUid == userId &&
+                d.wallet == prev.wallet + roomBefore.prizePool &&
+                d.winningBalance == prev.get('winningBalance', 0) + roomBefore.prizePool)
+             );
+    }
+
+    function canUpdateUserBranch(userId, d, prev, changed, isSelf) {
+      return changed.hasAny(['referPassExpiresAt', 'referPassCount', 'referPassTotalSpent', 'lastReferPassId'])
+        ? isAdminReferPassActivationUserUpdate(userId, d, prev, changed)
+        : (changed.hasAny(['vipExpiresAt', 'vipPassCount', 'vipTotalSpent', 'lastVipPassId'])
+          ? isAdminVipPassActivationUserUpdate(userId, d, prev, changed)
+          : ('lastPassClaimId' in changed
+            ? (isSelf && isValidPassClaimUserUpdate(userId, d, prev, changed))
+            : ('referralCode' in changed
+              ? (isSelf && isValidGenerateReferralCodeUserUpdate(d, prev, changed))
+              : (changed.hasAny(['referredByUid', 'referredByCode'])
+                ? (isSelf && isValidApplyReferralUserUpdate(d, prev, changed))
+                : (changed.hasAny(['referralCount', 'referralEarnings'])
+                  ? (!isSelf && isValidCreditReferrerUserUpdate(userId, d, prev, changed))
+                  : ('lastLudoRoomId' in changed
+                    ? isValidLudoUserUpdate(userId, d, prev, changed, isSelf)
+                    : (changed.hasAny(['ign', 'gameUid', 'phone'])
+                      ? ((changed.hasOnly(['wallet', 'winningBalance', 'ign', 'gameUid', 'phone', 'updatedAt']) && isAdmin()) ||
+                         (isSelf && changed.hasOnly(['ign', 'gameUid', 'phone', 'updatedAt']) && d.wallet == prev.wallet))
+                      : ('winningBalance' in changed
+                        ? ((changed.hasOnly(['wallet', 'winningBalance', 'ign', 'gameUid', 'phone', 'updatedAt']) && isAdmin()) ||
+                           (isSelf && isValidSelfSpendUserUpdate(d, prev, changed)))
+                        : ((changed.hasOnly(['wallet', 'winningBalance', 'ign', 'gameUid', 'phone', 'updatedAt']) && isAdmin()) ||
+                           (isSelf && (
+                             isValidSelfSpendUserUpdate(d, prev, changed) ||
+                             (changed.hasOnly(['wallet', 'updatedAt']) &&
+                              (isValidAdRewardWalletIncrement(userId, d, prev) ||
+                               isValidDailyBonusWalletIncrement(userId, d, prev) ||
+                               isValidReferralMilestoneWalletIncrement(userId, d, prev)))
+                           )))
+                      )
+                    )
+                  )
+                )
+              )
+            )
+          )
+        );
+    }
+
+    function canUpdateUser(userId) {
+      let d = incoming();
+      let prev = existing();
+      let changed = d.diff(prev).affectedKeys();
+      return isSignedIn() &&
+             isValidId(userId) &&
+             isValidUserProfile(d) &&
+             d.userId == prev.userId &&
+             d.createdAt == prev.createdAt &&
+             d.updatedAt is timestamp && d.updatedAt <= request.time &&
+             canUpdateUserBranch(userId, d, prev, changed, request.auth.uid == userId);
     }
 
     match /adRewardStates/{userId} {

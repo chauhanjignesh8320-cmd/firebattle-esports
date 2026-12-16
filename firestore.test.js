@@ -2466,6 +2466,74 @@ test("Watch Ad & Earn: first claim credits wallet Bonus only, prevents fast repl
     await assertFails(thirdBatch.commit());
   }
 
+  // 12:00 AM IST midnight reset check (even if previous day's ads were watched at 11:55 PM IST, not 24h ago)
+  {
+    const IST_OFFSET_MS = 19800000;
+    const DAY_MS = 86400000;
+    const todayIstDay = Math.floor((Date.now() + IST_OFFSET_MS) / DAY_MS);
+    const todayIstMidnightMs = todayIstDay * DAY_MS - IST_OFFSET_MS;
+    const yesterdayLateIst = new Date(todayIstMidnightMs - 5 * 60 * 1000); // Yesterday 11:55 PM IST
+
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().collection("adRewardStates").doc(ALICE_UID).update({
+        dayStartAt: yesterdayLateIst,
+        adsWatchedToday: 2,
+        totalAdsWatched: 2,
+        totalAdEarnings: 2,
+        lastAdRewardAt: new Date(todayIstMidnightMs - 60 * 1000),
+      });
+    });
+
+    // Attempting reset while keeping dayStartAt backdated to yesterday MUST fail
+    const badResetBatch = aliceDb.batch();
+    badResetBatch.update(aliceDb.collection("adRewardStates").doc(ALICE_UID), {
+      dayStartAt: yesterdayLateIst,
+      adsWatchedToday: 1,
+      totalAdsWatched: 3,
+      totalAdEarnings: 3,
+      lastRewardAmount: 1,
+      lastAdRewardAt: pastDate(500),
+    });
+    badResetBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
+      wallet: 13,
+      updatedAt: pastDate(500),
+    });
+    await assertFails(badResetBatch.commit());
+
+    // Valid new-day claim after 12:00 AM IST resets adsWatchedToday to 1 and sets dayStartAt to today's IST day
+    const resetClaimAt = pastDate(10000);
+    const validResetBatch = aliceDb.batch();
+    validResetBatch.update(aliceDb.collection("adRewardStates").doc(ALICE_UID), {
+      dayStartAt: resetClaimAt,
+      adsWatchedToday: 1,
+      totalAdsWatched: 3,
+      totalAdEarnings: 3,
+      lastRewardAmount: 1,
+      lastAdRewardAt: resetClaimAt,
+    });
+    validResetBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
+      wallet: 13,
+      updatedAt: resetClaimAt,
+    });
+    await assertSucceeds(validResetBatch.commit());
+
+    // Double-reset on the same IST day MUST fail
+    const doubleResetBatch = aliceDb.batch();
+    doubleResetBatch.update(aliceDb.collection("adRewardStates").doc(ALICE_UID), {
+      dayStartAt: pastDate(500),
+      adsWatchedToday: 1,
+      totalAdsWatched: 4,
+      totalAdEarnings: 4,
+      lastRewardAmount: 1,
+      lastAdRewardAt: pastDate(500),
+    });
+    doubleResetBatch.update(aliceDb.collection("users").doc(ALICE_UID), {
+      wallet: 14,
+      updatedAt: pastDate(500),
+    });
+    await assertFails(doubleResetBatch.commit());
+  }
+
   // Bob cannot read or modify Alice's adRewardStates
   await assertFails(bobDb.collection("adRewardStates").doc(ALICE_UID).get());
   await assertFails(aliceDb.collection("adRewardStates").get());
@@ -4253,6 +4321,178 @@ test("ServerClock probe isolation and ₹49 2X Refer Pass admin approval", async
   await assertSucceeds(approve49.commit());
 });
 
+test("Admin approves ₹49 2X Refer Pass & VIP Pass for full player profile and admin own account without exceeding expression limit", async () => {
+  const adminDb = adminContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@test.com", email_verified: true }).firestore();
 
+  await assertSucceeds(
+    adminDb.collection("settings").doc("app").set({
+      upiId: "firebattle@upi",
+      upiName: "Firebattle Esports",
+      adminPhone: "8320536769",
+      referralBonus: 10,
+      vipPassEnabled: true,
+      vipPassPrice: 49,
+      vipPassDays: 30,
+      referPassEnabled: true,
+      referPassPrice: 49,
+      referPassDays: 30,
+      updatedAt: pastDate(10000),
+    })
+  );
 
+  const seedFullUser = async (db, uid, ign, email) => {
+    await db.collection("users").doc(uid).set({
+      userId: uid,
+      email,
+      ign,
+      gameUid: "123456789",
+      phone: "8320536769",
+      wallet: 250,
+      winningBalance: 100,
+      referralCode: "FBPLAYER9",
+      referredByUid: "someone_else_uid",
+      referredByCode: "FBFRIEND1",
+      referralCount: 3,
+      referralEarnings: 30,
+      lastLudoRoomId: "room_history_1",
+      vipExpiresAt: pastDate(86400000),
+      vipPassCount: 1,
+      vipTotalSpent: 49,
+      lastVipPassId: "vip_expired_1",
+      lastPassClaimId: `${uid}_FREE_1`,
+      referPassCount: 0,
+      referPassTotalSpent: 0,
+      createdAt: pastDate(100000),
+      updatedAt: pastDate(100000),
+    });
+  };
 
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await seedFullUser(db, ALICE_UID, "AliceFull", "alice@test.com");
+    await seedFullUser(db, ADMIN_UID, "Chauhan Jignesh", ADMIN_EMAIL);
+  });
+
+  const buyTime = pastDate(1500);
+  const expTime = new Date(buyTime.getTime() + 30 * 24 * 60 * 60 * 1000);
+
+  // 1. Full player submits & Admin approves ₹49 REFER_PASS
+  await assertSucceeds(
+    aliceDb.collection("deposits").doc("dep_full_ref_49").set({
+      userId: ALICE_UID,
+      phone: "8320536769",
+      ign: "AliceFull",
+      amount: 49,
+      utr: "FBXPVGAXV521",
+      purpose: "REFER_PASS",
+      status: "Pending",
+      createdAt: buyTime,
+      updatedAt: buyTime,
+    })
+  );
+  {
+    const batch = adminDb.batch();
+    batch.update(adminDb.collection("deposits").doc("dep_full_ref_49"), {
+      status: "Approved",
+      bonusAmount: 0,
+      updatedAt: buyTime,
+    });
+    batch.set(adminDb.collection("referPasses").doc("refer_full_49"), {
+      userId: ALICE_UID,
+      ign: "AliceFull",
+      pricePaid: 49,
+      durationDays: 30,
+      depositId: "dep_full_ref_49",
+      purchasedAt: buyTime,
+      expiresAt: expTime,
+    });
+    batch.update(adminDb.collection("users").doc(ALICE_UID), {
+      referPassExpiresAt: expTime,
+      referPassCount: 1,
+      referPassTotalSpent: 49,
+      lastReferPassId: "refer_full_49",
+      updatedAt: buyTime,
+    });
+    await assertSucceeds(batch.commit());
+  }
+
+  // 2. Admin buys & approves ₹49 REFER_PASS + VIP_PASS on Admin's own full profile
+  await assertSucceeds(
+    adminDb.collection("deposits").doc("dep_admin_self_ref_49").set({
+      userId: ADMIN_UID,
+      phone: "8320536769",
+      ign: "Chauhan Jignesh",
+      amount: 49,
+      utr: "FBXPVGAXV999",
+      purpose: "REFER_PASS",
+      status: "Pending",
+      createdAt: buyTime,
+      updatedAt: buyTime,
+    })
+  );
+  {
+    const selfRefBatch = adminDb.batch();
+    selfRefBatch.update(adminDb.collection("deposits").doc("dep_admin_self_ref_49"), {
+      status: "Approved",
+      bonusAmount: 0,
+      updatedAt: buyTime,
+    });
+    selfRefBatch.set(adminDb.collection("referPasses").doc("refer_admin_self_49"), {
+      userId: ADMIN_UID,
+      ign: "Chauhan Jignesh",
+      pricePaid: 49,
+      durationDays: 30,
+      depositId: "dep_admin_self_ref_49",
+      purchasedAt: buyTime,
+      expiresAt: expTime,
+    });
+    selfRefBatch.update(adminDb.collection("users").doc(ADMIN_UID), {
+      referPassExpiresAt: expTime,
+      referPassCount: 1,
+      referPassTotalSpent: 49,
+      lastReferPassId: "refer_admin_self_49",
+      updatedAt: buyTime,
+    });
+    await assertSucceeds(selfRefBatch.commit());
+  }
+
+  await assertSucceeds(
+    adminDb.collection("deposits").doc("dep_admin_self_vip_49").set({
+      userId: ADMIN_UID,
+      phone: "8320536769",
+      ign: "Chauhan Jignesh",
+      amount: 49,
+      utr: "FBXVIPADMIN49",
+      purpose: "VIP_PASS",
+      status: "Pending",
+      createdAt: buyTime,
+      updatedAt: buyTime,
+    })
+  );
+  {
+    const selfVipBatch = adminDb.batch();
+    selfVipBatch.update(adminDb.collection("deposits").doc("dep_admin_self_vip_49"), {
+      status: "Approved",
+      bonusAmount: 0,
+      updatedAt: buyTime,
+    });
+    selfVipBatch.set(adminDb.collection("vipPasses").doc("vip_admin_self_49"), {
+      userId: ADMIN_UID,
+      ign: "Chauhan Jignesh",
+      pricePaid: 49,
+      durationDays: 30,
+      depositId: "dep_admin_self_vip_49",
+      purchasedAt: buyTime,
+      expiresAt: expTime,
+    });
+    selfVipBatch.update(adminDb.collection("users").doc(ADMIN_UID), {
+      vipExpiresAt: expTime,
+      vipPassCount: 2,
+      vipTotalSpent: 98,
+      lastVipPassId: "vip_admin_self_49",
+      updatedAt: buyTime,
+    });
+    await assertSucceeds(selfVipBatch.commit());
+  }
+});

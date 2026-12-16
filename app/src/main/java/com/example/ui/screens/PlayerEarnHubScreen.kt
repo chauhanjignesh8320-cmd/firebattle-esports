@@ -125,7 +125,7 @@ fun EarnBonusSlotBannerCard(
     val hasVipPass = settings.hasVipPassEnabled || isVip
     if (!hasWatchAds && !hasStreak && !hasSpin && !hasTasks && !hasVipPass) return
 
-    val nowMs = System.currentTimeMillis()
+    val nowMs = ServerClock.nowMillis()
     val adsLeft = if (hasWatchAds) {
         (settings.dailyAdLimit - (adRewardState?.effectiveAdsWatchedToday(nowMs) ?: 0L)).coerceAtLeast(0L)
     } else {

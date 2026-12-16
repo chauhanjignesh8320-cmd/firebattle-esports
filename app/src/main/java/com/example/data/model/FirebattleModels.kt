@@ -328,19 +328,33 @@ data class AdRewardState(
     val lastRewardAmount: Long = 0L,
     val lastAdRewardAt: Timestamp? = null
 ) {
-    fun isNewWindow(nowMillis: Long = System.currentTimeMillis()): Boolean {
+    fun isNewWindow(nowMillis: Long = ServerClock.nowMillis()): Boolean {
         val startMs = dayStartAt?.toDate()?.time ?: return true
-        return (nowMillis - startMs) >= 86_402_000L
+        return istDayIndex(nowMillis) > istDayIndex(startMs)
     }
 
-    fun effectiveAdsWatchedToday(nowMillis: Long = System.currentTimeMillis()): Long {
+    fun effectiveAdsWatchedToday(nowMillis: Long = ServerClock.nowMillis()): Long {
         if (isNewWindow(nowMillis)) return 0L
         return adsWatchedToday.coerceAtLeast(0L)
     }
 
-    fun millisUntilReset(nowMillis: Long = System.currentTimeMillis()): Long {
-        val startMs = dayStartAt?.toDate()?.time ?: return 0L
-        return (startMs + 86_402_000L - nowMillis).coerceAtLeast(0L)
+    fun millisUntilReset(nowMillis: Long = ServerClock.nowMillis()): Long {
+        if (isNewWindow(nowMillis)) return 0L
+        return (nextIstMidnightMillis(nowMillis) - nowMillis).coerceAtLeast(0L)
+    }
+
+    companion object {
+        const val IST_OFFSET_MS: Long = 19_800_000L
+        const val DAY_MS: Long = 86_400_000L
+
+        fun istDayIndex(utcMillis: Long): Long {
+            val shifted = utcMillis + IST_OFFSET_MS
+            return if (shifted >= 0L) shifted / DAY_MS else -((-shifted + DAY_MS - 1L) / DAY_MS)
+        }
+
+        fun nextIstMidnightMillis(utcMillis: Long): Long {
+            return (istDayIndex(utcMillis) + 1L) * DAY_MS - IST_OFFSET_MS
+        }
     }
 }
 
