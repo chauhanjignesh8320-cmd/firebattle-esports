@@ -14,10 +14,12 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import android.content.Intent
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -46,6 +48,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -53,6 +56,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.model.AppSettings
 import com.example.data.model.GameTitle
 import com.example.data.model.MatchMode
 import com.example.data.model.MatchRegistration
@@ -61,6 +65,7 @@ import com.example.data.model.TeamFormat
 import com.example.data.model.TournamentMatch
 import com.example.data.model.defaultRulesForGame
 import com.example.ui.components.StatusBadge
+import com.example.ui.components.buildAdminMatchPromoText
 import com.example.ui.theme.ArenaObsidian
 import com.example.ui.theme.ArenaSlateBorder
 import com.example.ui.theme.ArenaSlateDark
@@ -535,11 +540,13 @@ fun AdminMatchCard(
     match: TournamentMatch,
     joinedPlayers: List<MatchRegistration>,
     isBusy: Boolean,
+    settings: AppSettings = AppSettings(),
     onUpdateRoom: (roomId: String, roomPass: String) -> Unit,
     onToggleStatus: () -> Unit,
     onPayPlayerClick: (MatchRegistration) -> Unit,
     onDeleteRequest: () -> Unit
 ) {
+    val context = LocalContext.current
     var roomId by rememberSaveable(match.id, match.roomId) { mutableStateOf(match.roomId) }
     var roomPass by rememberSaveable(match.id, match.roomPass) { mutableStateOf(match.roomPass) }
     val resolvedMode = MatchMode.fromRaw(match.matchMode).label
@@ -701,6 +708,39 @@ fun AdminMatchCard(
                         color = TextPrimary
                     )
                 }
+            }
+
+            OutlinedButton(
+                onClick = {
+                    val promoText = buildAdminMatchPromoText(match, settings)
+                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, promoText)
+                    }
+                    runCatching {
+                        context.startActivity(Intent.createChooser(sendIntent, "Share Match on WhatsApp"))
+                    }
+                },
+                border = BorderStroke(1.dp, EmeraldWin.copy(alpha = 0.65f)),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("admin_match_share_${match.id}")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Share,
+                    contentDescription = "Share Match Promo",
+                    tint = EmeraldWin
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Share Match (WhatsApp / Status)",
+                    color = EmeraldWin,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
             Surface(

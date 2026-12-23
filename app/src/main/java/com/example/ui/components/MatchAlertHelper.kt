@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.data.model.AppSettings
+import com.example.data.model.DEFAULT_APP_DOWNLOAD_URL
 import com.example.data.model.MatchMode
 import com.example.data.model.TeamFormat
 import com.example.data.model.TournamentMatch
@@ -219,4 +220,26 @@ fun buildMatchShareText(
         "Entry: $entryLabel | Prize Pool: ₹${match.prize} | Slots: ${match.joinedCount}/${match.slots}\n" +
         "Download / Open App: $downloadUrl" +
         refLine
+}
+
+fun buildAdminMatchPromoText(
+    match: TournamentMatch,
+    settings: AppSettings
+): String {
+    val modeLabel = MatchMode.fromRaw(match.matchMode).label
+    val formatLabel = match.resolvedTeamFormat().label
+    val downloadUrl = settings.appDownloadUrl.trim().ifBlank { DEFAULT_APP_DOWNLOAD_URL }
+    val entryLabel = if (match.entry == 0L) "FREE ENTRY (₹0)" else "₹${match.entry}"
+    val slotsLeft = (match.slots - match.joinedCount).coerceAtLeast(0L)
+    val perKillLine = if (match.perKill > 0L) "Per Kill: ₹${match.perKill}\n" else ""
+    return "🔥 ${match.game} LIVE TOURNAMENT 🔥\n" +
+        "🏆 ${match.title} ($modeLabel • $formatLabel)\n" +
+        "⏰ Time: ${match.matchTime}\n" +
+        "🗺️ Map: ${match.mapName}\n" +
+        "🎟️ Entry: $entryLabel\n" +
+        "💰 Prize Pool: ₹${match.prize}\n" +
+        perKillLine +
+        "👥 Slots Left: $slotsLeft / ${match.slots}\n" +
+        "✅ Instant UPI Withdraw!\n\n" +
+        "📲 Download & Join Now:\n$downloadUrl"
 }

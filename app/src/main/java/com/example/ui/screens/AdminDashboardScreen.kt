@@ -742,11 +742,13 @@ private fun AdminTabBody(
                                 )
                             }
                         } else {
+                            val activeSettings = (settingsState as? UiState.Success)?.data ?: AppSettings()
                             items(filteredAdminMatches, key = { it.id }) { match ->
                                 AdminMatchCard(
                                     match = match,
                                     joinedPlayers = regMap[match.id] ?: emptyList(),
                                     isBusy = isBusy,
+                                    settings = activeSettings,
                                     onUpdateRoom = { rid, rpass -> onUpdateRoom(match.id, rid, rpass) },
                                     onToggleStatus = { onToggleMatchStatus(match) },
                                     onPayPlayerClick = { reg -> onRequestPayPlayer(match, reg) },
