@@ -871,6 +871,47 @@
         "ts": { "type": "string", "format": "date-time", "description": "Firestore server timestamp." }
       },
       "required": ["ts"]
+    },
+    "StoreItem": {
+      "title": "StoreItem",
+      "description": "Admin-managed Free Fire Diamond, BGMI UC, Membership, or Google Play Redeem Code pack.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Pack title shown to players (2-60 chars)." },
+        "category": { "type": "string", "enum": ["DIAMOND", "REDEEM_CODE", "UC", "MEMBERSHIP"], "description": "Store item category." },
+        "gameOrPlatform": { "type": "string", "description": "Game or platform label (e.g., Free Fire MAX, Google Play, BGMI)." },
+        "price": { "type": "integer", "description": "Selling price in INR payable via direct UPI (10-20000)." },
+        "badge": { "type": "string", "description": "Optional short badge (e.g., HOT, BEST VALUE)." },
+        "deliveryNote": { "type": "string", "description": "Optional delivery time note." },
+        "active": { "type": "boolean", "description": "Whether the pack is visible and purchasable." },
+        "soldCount": { "type": "integer", "description": "Total delivered orders count." },
+        "createdBy": { "type": "string", "description": "Admin Firebase Auth UID." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["title", "category", "gameOrPlatform", "price", "active", "soldCount", "createdBy", "createdAt", "updatedAt"]
+    },
+    "StoreOrder": {
+      "title": "StoreOrder",
+      "description": "Direct UPI order placed by a player for a Diamond/UC/Redeem Code pack.",
+      "type": "object",
+      "properties": {
+        "itemId": { "type": "string", "description": "Target StoreItem document ID." },
+        "userId": { "type": "string", "description": "Buyer Firebase Auth UID." },
+        "ign": { "type": "string", "description": "Buyer IGN." },
+        "phone": { "type": "string", "description": "Buyer 10-digit phone number." },
+        "itemTitle": { "type": "string", "description": "Snapshot of StoreItem title." },
+        "category": { "type": "string", "enum": ["DIAMOND", "REDEEM_CODE", "UC", "MEMBERSHIP"], "description": "Snapshot of StoreItem category." },
+        "price": { "type": "integer", "description": "Snapshot of StoreItem INR price." },
+        "targetInfo": { "type": "string", "description": "Player Game UID or Email/WhatsApp for code delivery." },
+        "utr": { "type": "string", "description": "UPI transaction reference / UTR ID." },
+        "status": { "type": "string", "enum": ["Pending", "Delivered", "Rejected"], "description": "Fulfillment status." },
+        "deliveryCode": { "type": "string", "description": "Delivered redeem code or UID confirmation note." },
+        "adminNote": { "type": "string", "description": "Optional admin note or rejection reason." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Order creation server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Order update server timestamp." }
+      },
+      "required": ["itemId", "userId", "ign", "phone", "itemTitle", "category", "price", "targetInfo", "utr", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -953,6 +994,14 @@
     "/serverClocks/{uid}": {
       "schema": { "$ref": "#/entities/ServerClock" },
       "description": "Per-user server timestamp probe documents keyed by Firebase Auth UID."
+    },
+    "/storeItems/{itemId}": {
+      "schema": { "$ref": "#/entities/StoreItem" },
+      "description": "Diamond, UC, membership, and Google Play Redeem Code packs managed by admin."
+    },
+    "/storeOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/StoreOrder" },
+      "description": "Direct UPI store orders submitted by players and fulfilled by admin."
     }
   }
 }

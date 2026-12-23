@@ -115,6 +115,8 @@ import com.example.data.model.MatchStatus
 import com.example.data.model.PlayerTab
 import com.example.data.model.ReferralMilestoneClaim
 import com.example.data.model.ReferralRecord
+import com.example.data.model.StoreItem
+import com.example.data.model.StoreOrder
 import com.example.data.model.TaskClaim
 import com.example.data.model.TeamFormat
 import com.example.data.model.TournamentMatch
@@ -171,8 +173,12 @@ fun PlayerDashboardScreen(
     activeTasks: List<AppTask> = emptyList(),
     myTaskClaims: List<TaskClaim> = emptyList(),
     myPassClaims: List<BooyahPassClaim> = emptyList(),
+    storeItems: List<StoreItem> = emptyList(),
+    myStoreOrders: List<StoreOrder> = emptyList(),
     showEarnArena: Boolean = false,
     onSetShowEarnArena: (Boolean) -> Unit = {},
+    showStoreScreen: Boolean = false,
+    onSetShowStoreScreen: (Boolean) -> Unit = {},
     selectedTab: PlayerTab = PlayerTab.TOURNAMENTS,
     onSelectTab: (PlayerTab) -> Unit = {},
     alertsDialogTrigger: Int = 0,
@@ -193,6 +199,7 @@ fun PlayerDashboardScreen(
     onSubmitPassUpi: (purpose: String, utr: String, onSuccess: () -> Unit) -> Unit = { _, _, _ -> },
     onClaimPassTier: (Long, String) -> Unit = { _, _ -> },
     onSubmitTaskClaim: (AppTask, String, () -> Unit) -> Unit = { _, _, _ -> },
+    onSubmitStoreOrder: (StoreItem, String, String, () -> Unit) -> Unit = { _, _, _, _ -> },
     onUpdateProfile: (ign: String, gameUid: String, phone: String, onSuccess: () -> Unit) -> Unit,
     onCopyFeedback: (String) -> Unit,
     onLogout: () -> Unit,
@@ -224,11 +231,12 @@ fun PlayerDashboardScreen(
     LaunchedEffect(initialReferralCode, referralDeepLinkTrigger) {
         if (initialReferralCode.isNotBlank() && profile.referredByCode.isBlank()) {
             onSetShowEarnArena(false)
+            onSetShowStoreScreen(false)
             onSelectTab(PlayerTab.REFER)
         }
     }
 
-    BackHandler(enabled = selectedTab != PlayerTab.TOURNAMENTS && !showEarnArena) {
+    BackHandler(enabled = selectedTab != PlayerTab.TOURNAMENTS && !showEarnArena && !showStoreScreen) {
         onSelectTab(PlayerTab.TOURNAMENTS)
     }
 
@@ -269,6 +277,18 @@ fun PlayerDashboardScreen(
                 onSelectTab(PlayerTab.REFER)
             },
             onCopyFeedback = onCopyFeedback,
+            modifier = modifier
+        )
+    } else if (showStoreScreen) {
+        PlayerStoreScreen(
+            profile = profile,
+            settings = activeSettings,
+            storeItems = storeItems,
+            myOrders = myStoreOrders,
+            isBusy = isBusy,
+            onSubmitOrder = onSubmitStoreOrder,
+            onBack = { onSetShowStoreScreen(false) },
+            onFeedback = onCopyFeedback,
             modifier = modifier
         )
     } else {
@@ -333,11 +353,14 @@ fun PlayerDashboardScreen(
                             activeTasks = activeTasks,
                             myTaskClaims = myTaskClaims,
                             myPassClaims = myPassClaims,
+                            storeItems = storeItems,
+                            myStoreOrders = myStoreOrders,
                             initialReferralCode = initialReferralCode,
                             referralDeepLinkTrigger = referralDeepLinkTrigger,
                             isBusy = isBusy,
                             onSelectTab = onSelectTab,
                             onOpenEarnHub = { onSetShowEarnArena(true) },
+                            onOpenStore = { onSetShowStoreScreen(true) },
                             onEditProfile = { showEditProfileDialog = true },
                             onRequestJoin = { pendingJoinMatch = it },
                             onInspectMatch = { inspectedMatch = it },
@@ -414,11 +437,14 @@ fun PlayerDashboardScreen(
                     activeTasks = activeTasks,
                     myTaskClaims = myTaskClaims,
                     myPassClaims = myPassClaims,
+                    storeItems = storeItems,
+                    myStoreOrders = myStoreOrders,
                     initialReferralCode = initialReferralCode,
                     referralDeepLinkTrigger = referralDeepLinkTrigger,
                     isBusy = isBusy,
                     onSelectTab = onSelectTab,
                     onOpenEarnHub = { onSetShowEarnArena(true) },
+                    onOpenStore = { onSetShowStoreScreen(true) },
                     onEditProfile = { showEditProfileDialog = true },
                     onRequestJoin = { pendingJoinMatch = it },
                     onInspectMatch = { inspectedMatch = it },
@@ -599,11 +625,14 @@ private fun PlayerTabContent(
     activeTasks: List<AppTask> = emptyList(),
     myTaskClaims: List<TaskClaim> = emptyList(),
     myPassClaims: List<BooyahPassClaim> = emptyList(),
+    storeItems: List<StoreItem> = emptyList(),
+    myStoreOrders: List<StoreOrder> = emptyList(),
     initialReferralCode: String = "",
     referralDeepLinkTrigger: Int = 0,
     isBusy: Boolean,
     onSelectTab: (PlayerTab) -> Unit,
     onOpenEarnHub: () -> Unit = {},
+    onOpenStore: () -> Unit = {},
     onEditProfile: () -> Unit,
     onRequestJoin: (TournamentMatch) -> Unit,
     onInspectMatch: (TournamentMatch) -> Unit,
@@ -639,9 +668,12 @@ private fun PlayerTabContent(
             activeTasks = activeTasks,
             milestoneClaims = milestoneClaimsList,
             myPassClaims = myPassClaims,
+            storeItemsCount = storeItems.size,
+            pendingStoreOrdersCount = myStoreOrders.count { it.status == "Pending" },
             isBusy = isBusy,
             onSelectTab = onSelectTab,
             onOpenEarnHub = onOpenEarnHub,
+            onOpenStore = onOpenStore,
             onEditProfile = onEditProfile,
             onRequestJoin = onRequestJoin,
             onInspectMatch = onInspectMatch,
@@ -798,9 +830,12 @@ private fun TournamentsSection(
     activeTasks: List<AppTask> = emptyList(),
     milestoneClaims: List<ReferralMilestoneClaim> = emptyList(),
     myPassClaims: List<BooyahPassClaim> = emptyList(),
+    storeItemsCount: Int = 0,
+    pendingStoreOrdersCount: Int = 0,
     isBusy: Boolean,
     onSelectTab: (PlayerTab) -> Unit,
     onOpenEarnHub: () -> Unit = {},
+    onOpenStore: () -> Unit = {},
     onEditProfile: () -> Unit,
     onRequestJoin: (TournamentMatch) -> Unit,
     onInspectMatch: (TournamentMatch) -> Unit,
@@ -876,6 +911,8 @@ private fun TournamentsSection(
             activeTasks = activeTasks,
             milestoneClaims = milestoneClaims,
             myPassClaims = myPassClaims,
+            storeItemsCount = storeItemsCount,
+            pendingStoreOrdersCount = pendingStoreOrdersCount,
             isBusy = isBusy,
             onOpenArenaFilter = { selection ->
                 feedFilter = when {
@@ -893,6 +930,7 @@ private fun TournamentsSection(
             onInspectMatch = onInspectMatch,
             onClaimMilestone = onClaimMilestone,
             onOpenEarnHub = onOpenEarnHub,
+            onOpenStore = onOpenStore,
             onOpenWallet = { onSelectTab(PlayerTab.WALLET) },
             onOpenRefer = { onSelectTab(PlayerTab.REFER) },
             onOpenProfile = { onSelectTab(PlayerTab.PROFILE) },

@@ -131,11 +131,14 @@ fun PlayerHomeArenaSection(
     activeTasks: List<AppTask> = emptyList(),
     milestoneClaims: List<ReferralMilestoneClaim> = emptyList(),
     myPassClaims: List<BooyahPassClaim> = emptyList(),
+    storeItemsCount: Int = 0,
+    pendingStoreOrdersCount: Int = 0,
     isBusy: Boolean = false,
     onOpenArenaFilter: (ArenaFilterSelection) -> Unit,
     onInspectMatch: (TournamentMatch) -> Unit = {},
     onClaimMilestone: (Long) -> Unit = {},
     onOpenEarnHub: () -> Unit = {},
+    onOpenStore: () -> Unit = {},
     onOpenWallet: () -> Unit,
     onOpenRefer: () -> Unit,
     onOpenProfile: () -> Unit,
@@ -543,6 +546,11 @@ fun PlayerHomeArenaSection(
                     darkTheme = true,
                     onOpenEarnHub = onOpenEarnHub,
                     isVip = profile.isVipActive()
+                )
+                StorePromoBannerCard(
+                    itemCount = storeItemsCount,
+                    pendingOrdersCount = pendingStoreOrdersCount,
+                    onOpenStore = onOpenStore
                 )
             }
         }

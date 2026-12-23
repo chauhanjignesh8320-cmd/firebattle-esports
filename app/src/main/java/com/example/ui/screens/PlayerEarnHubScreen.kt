@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -15,10 +14,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,19 +25,13 @@ import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.ConfirmationNumber
-import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.PlayCircleFilled
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.TaskAlt
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -74,12 +65,9 @@ import com.example.data.model.DailyBonusState
 import com.example.data.model.DepositRequest
 import com.example.data.model.MatchRegistration
 import com.example.data.model.ReferralMilestoneClaim
-import com.example.data.model.SQUAD_MILESTONE_TIERS
 import com.example.data.model.ServerClock
 import com.example.data.model.TaskClaim
 import com.example.data.model.UserProfile
-import com.example.data.model.buildReferralInviteLink
-import com.example.data.model.computeArenaCareerRank
 import com.example.ui.components.BooyahVipPassCard
 import com.example.ui.components.DailyCheckInStreakCard
 import com.example.ui.components.EmptyArenaState
@@ -99,7 +87,6 @@ import com.example.ui.theme.ArenaSlateDark
 import com.example.ui.theme.ArenaSlateSurface
 import com.example.ui.theme.ArenaWhiteCard
 import com.example.ui.theme.BlazeOrange
-import com.example.ui.theme.BlazeOrangeContainer
 import com.example.ui.theme.CoinGold
 import com.example.ui.theme.ContestPurple
 import com.example.ui.theme.EmeraldWin
@@ -420,10 +407,6 @@ fun PlayerEarnHubScreen(
     val context = LocalContext.current
     var showSpinWheelDialog by rememberSaveable { mutableStateOf(false) }
     var showScratchDialog by rememberSaveable { mutableStateOf(false) }
-
-    val inviteLink = remember(settings.appDownloadUrl, profile.referralCode) {
-        buildReferralInviteLink(settings.appDownloadUrl, profile.referralCode)
-    }
 
     BackHandler { onBackToHome() }
 
@@ -772,22 +755,6 @@ fun PlayerEarnHubScreen(
                 }
             }
 
-            item {
-                GamerCareerRankCard(
-                    profile = profile,
-                    myRegistrations = myRegistrations,
-                    referralBonus = settings.referralBonus,
-                    inviteLink = inviteLink,
-                    onShareCard = { shareText ->
-                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, shareText)
-                        }
-                        context.startActivity(Intent.createChooser(sendIntent, "Share Gamer Card"))
-                    }
-                )
-            }
-
             if (settings.hasReferPassEnabled || profile.hasReferPassActive(nowMs)) {
                 item {
                     Refer2xPassCard(
@@ -799,25 +766,6 @@ fun PlayerEarnHubScreen(
                         onFeedback = onCopyFeedback
                     )
                 }
-            }
-
-            item {
-                SquadInvitePassCard(
-                    profile = profile,
-                    referralBonus = settings.referralBonus,
-                    inviteLink = inviteLink,
-                    milestoneClaims = milestoneClaims,
-                    isBusy = isBusy,
-                    onClaimMilestone = onClaimMilestone,
-                    onOpenMilestones = onOpenRefer,
-                    onShareInvite = { shareText ->
-                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, shareText)
-                        }
-                        context.startActivity(Intent.createChooser(sendIntent, "Invite Squad to Firebattle"))
-                    }
-                )
             }
 
             if (!hasAnyFeature) {
@@ -898,375 +846,6 @@ private fun EarnHubStatBox(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-        }
-    }
-}
-
-@Composable
-private fun GamerCareerRankCard(
-    profile: UserProfile,
-    myRegistrations: List<MatchRegistration>,
-    referralBonus: Long,
-    inviteLink: String,
-    onShareCard: (String) -> Unit
-) {
-    val totalKills = remember(myRegistrations) { myRegistrations.sumOf { it.kills } }
-    val totalWon = remember(myRegistrations) { myRegistrations.sumOf { it.prizeWon } }
-    val rank = remember(myRegistrations.size, totalKills, totalWon, profile.referralCount) {
-        computeArenaCareerRank(
-            matchesPlayed = myRegistrations.size,
-            totalKills = totalKills,
-            totalPrizeWon = totalWon,
-            referralCount = profile.referralCount
-        )
-    }
-    val progressFraction = if (rank.nextTierPoints > 0L) {
-        (rank.points.toFloat() / rank.nextTierPoints.toFloat()).coerceIn(0f, 1f)
-    } else 1f
-
-    Surface(
-        color = ArenaSlateDark,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, ContestPurple.copy(alpha = 0.6f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("home_gamer_rank_card")
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Surface(
-                        color = ContestPurple.copy(alpha = 0.24f),
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, ContestPurple)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Star,
-                            contentDescription = "Career Rank",
-                            tint = CoinGold,
-                            modifier = Modifier
-                                .padding(8.dp)
-                                .size(20.dp)
-                        )
-                    }
-                    val isVip = profile.isVipActive()
-                    Column {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = "${profile.ign.ifBlank { "Player" }} • ${rank.title}",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = TextPrimary,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (isVip) {
-                                Surface(
-                                    color = CoinGold,
-                                    shape = RoundedCornerShape(4.dp)
-                                ) {
-                                    Text(
-                                        text = "PRO VIP",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = ArenaObsidian,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                    )
-                                }
-                            }
-                        }
-                        Text(
-                            text = if (rank.nextTierTitle == "Max Rank") {
-                                "${rank.points} Arena XP • Max Tier Reached"
-                            } else {
-                                "${rank.points} / ${rank.nextTierPoints} XP to ${rank.nextTierTitle}"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = CoinGold
-                        )
-                    }
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        val vipTag = if (profile.isVipActive()) " [PRO VIP]" else ""
-                        val cardText = buildString {
-                            append("🏆 My Firebattle Esports Gamer Card$vipTag\n")
-                            append("🎮 IGN: ${profile.ign.ifBlank { "Player" }} | Rank: ${rank.title} (${rank.points} XP)\n")
-                            append("🔫 Kills: $totalKills | Matches: ${myRegistrations.size} | Won: ₹$totalWon\n\n")
-                            append("Download Firebattle & challenge me!\n")
-                            append(inviteLink)
-                            if (profile.referralCode.isNotBlank()) {
-                                append("\n🎁 Use Code: ${profile.referralCode}")
-                                if (referralBonus > 0L) append(" (₹$referralBonus Bonus)")
-                            }
-                        }
-                        onShareCard(cardText)
-                    },
-                    border = BorderStroke(1.dp, CoinGold.copy(alpha = 0.7f)),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = CoinGold),
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("share_gamer_card_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Share,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.gamer_rank_share),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
-            LinearProgressIndicator(
-                progress = { progressFraction },
-                color = CoinGold,
-                trackColor = ArenaObsidian,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                CareerMiniStatPill(label = "Matches", value = "${myRegistrations.size}", modifier = Modifier.weight(1f))
-                CareerMiniStatPill(label = "Kills", value = "$totalKills", modifier = Modifier.weight(1f))
-                CareerMiniStatPill(label = "Won", value = "₹$totalWon", modifier = Modifier.weight(1f))
-                CareerMiniStatPill(label = "Invites", value = "${profile.referralCount}", modifier = Modifier.weight(1f))
-            }
-        }
-    }
-}
-
-@Composable
-private fun CareerMiniStatPill(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        color = ArenaObsidian,
-        shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, ArenaSlateBorder),
-        modifier = modifier
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.labelLarge,
-                color = TextPrimary,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = TextSecondary,
-                maxLines = 1
-            )
-        }
-    }
-}
-
-@Composable
-private fun SquadInvitePassCard(
-    profile: UserProfile,
-    referralBonus: Long,
-    inviteLink: String,
-    milestoneClaims: List<ReferralMilestoneClaim>,
-    isBusy: Boolean,
-    onClaimMilestone: (Long) -> Unit,
-    onOpenMilestones: () -> Unit,
-    onShareInvite: (String) -> Unit
-) {
-    val claimedTiers = remember(milestoneClaims) { milestoneClaims.map { it.tier }.toSet() }
-    val claimableTier = remember(profile.referralCount, claimedTiers) {
-        SQUAD_MILESTONE_TIERS.firstOrNull {
-            profile.referralCount >= it.requiredReferrals && it.requiredReferrals !in claimedTiers
-        }
-    }
-    val nextLockedTier = remember(profile.referralCount, claimedTiers) {
-        SQUAD_MILESTONE_TIERS.firstOrNull { it.requiredReferrals !in claimedTiers }
-    }
-    val targetTierCount = nextLockedTier?.requiredReferrals ?: 10L
-    val progress = (profile.referralCount.toFloat() / targetTierCount.toFloat()).coerceIn(0f, 1f)
-
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.5.dp, BlazeOrange.copy(alpha = 0.7f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("home_squad_invite_pass_card")
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.linearGradient(
-                        listOf(BlazeOrangeContainer, ArenaSlateDark, EmeraldWinContainer)
-                    )
-                )
-                .padding(14.dp)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.GroupAdd,
-                            contentDescription = stringResource(R.string.squad_pass_title),
-                            tint = BlazeOrange,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Column {
-                            Text(
-                                text = stringResource(R.string.squad_pass_title),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = TextPrimary,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                            val effectiveInviteReward = profile.effectiveReferrerReward(referralBonus)
-                            Text(
-                                text = when {
-                                    claimableTier != null ->
-                                        "${claimableTier.badgeTitle} unlocked! Claim ₹${claimableTier.bonusAmount} extra bonus now!"
-                                    nextLockedTier != null ->
-                                        "Invite ${(nextLockedTier.requiredReferrals - profile.referralCount).coerceAtLeast(1)} more friend(s) -> +₹${nextLockedTier.bonusAmount} bonus!"
-                                    else ->
-                                        "All Squad Milestones Unlocked! Keep inviting for ₹$effectiveInviteReward each."
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (claimableTier != null) CoinGold else EmeraldWin
-                            )
-                        }
-                    }
-
-                    Surface(
-                        color = ArenaObsidian.copy(alpha = 0.85f),
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, EmeraldWin.copy(alpha = 0.5f))
-                    ) {
-                        Text(
-                            text = "${profile.referralCount}/${targetTierCount}",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = EmeraldWin,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
-                    }
-                }
-
-                LinearProgressIndicator(
-                    progress = { progress },
-                    color = if (claimableTier != null) CoinGold else EmeraldWin,
-                    trackColor = ArenaObsidian,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(7.dp)
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = {
-                            val code = profile.referralCode
-                            val text = buildString {
-                                append("🔥 Download Firebattle Esports & play Free Fire MAX / BGMI custom rooms with me!\n\n")
-                                append("📲 Download Link:\n")
-                                append(inviteLink)
-                                if (code.isNotBlank()) {
-                                    append("\n\n🎁 Referral Code: $code")
-                                    if (referralBonus > 0L) {
-                                        append("\nGet ₹$referralBonus instant welcome bonus!")
-                                    }
-                                }
-                            }
-                            onShareInvite(text)
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = BlazeOrange,
-                            contentColor = TextPrimary
-                        ),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("home_squad_share_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Share,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Invite & Earn", fontWeight = FontWeight.Bold)
-                    }
-
-                    if (claimableTier != null) {
-                        Button(
-                            onClick = { onClaimMilestone(claimableTier.requiredReferrals) },
-                            enabled = !isBusy,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = CoinGold,
-                                contentColor = ArenaObsidian
-                            ),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("home_claim_milestone_button")
-                        ) {
-                            Text("Claim ₹${claimableTier.bonusAmount}", fontWeight = FontWeight.ExtraBold)
-                        }
-                    } else {
-                        OutlinedButton(
-                            onClick = onOpenMilestones,
-                            border = BorderStroke(1.dp, EmeraldWin),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = EmeraldWin),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("home_open_milestones_button")
-                        ) {
-                            Text("Milestones", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
         }
     }
 }

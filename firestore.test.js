@@ -4496,3 +4496,319 @@ test("Admin approves ₹49 2X Refer Pass & VIP Pass for full player profile and 
     await assertSucceeds(selfVipBatch.commit());
   }
 });
+
+test("Diamond & Redeem Code Store: admin pack CRUD, player active-only query, snapshot-locked orders, isolation, and atomic fulfillment", async () => {
+  const adminDb = adminContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@test.com", email_verified: true }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@test.com", email_verified: true }).firestore();
+
+  const t1 = pastDate(10000);
+  const t2 = pastDate(8000);
+  const t3 = pastDate(6000);
+  const t4 = pastDate(4000);
+  const t5 = pastDate(2000);
+  const futureTime = new Date(Date.now() + 60 * 60 * 1000);
+
+  // Player CANNOT create store packs
+  await assertFails(
+    aliceDb.collection("storeItems").doc("pack_hack").set({
+      title: "100 Diamonds",
+      category: "DIAMOND",
+      gameOrPlatform: "Free Fire MAX",
+      price: 10,
+      badge: "HOT",
+      deliveryNote: "5-15 mins",
+      active: true,
+      soldCount: 0,
+      createdBy: ALICE_UID,
+      createdAt: t1,
+      updatedAt: t1,
+    })
+  );
+
+  // Admin CANNOT create store pack with soldCount != 0
+  await assertFails(
+    adminDb.collection("storeItems").doc("pack_bad_sold").set({
+      title: "100 Diamonds",
+      category: "DIAMOND",
+      gameOrPlatform: "Free Fire MAX",
+      price: 85,
+      badge: "HOT",
+      deliveryNote: "5-15 mins",
+      active: true,
+      soldCount: 5,
+      createdBy: ADMIN_UID,
+      createdAt: t1,
+      updatedAt: t1,
+    })
+  );
+
+  // Admin CANNOT create store pack with ghost field
+  await assertFails(
+    adminDb.collection("storeItems").doc("pack_ghost").set({
+      title: "100 Diamonds",
+      category: "DIAMOND",
+      gameOrPlatform: "Free Fire MAX",
+      price: 85,
+      active: true,
+      soldCount: 0,
+      wholesaleCost: 70,
+      createdBy: ADMIN_UID,
+      createdAt: t1,
+      updatedAt: t1,
+    })
+  );
+
+  // Admin creates an active pack and an inactive pack
+  await assertSucceeds(
+    adminDb.collection("storeItems").doc("ff_100_dia").set({
+      title: "100 Diamonds",
+      category: "DIAMOND",
+      gameOrPlatform: "Free Fire MAX",
+      price: 85,
+      badge: "HOT",
+      deliveryNote: "5-15 min UID Top-Up",
+      active: true,
+      soldCount: 0,
+      createdBy: ADMIN_UID,
+      createdAt: t1,
+      updatedAt: t1,
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("storeItems").doc("paused_pack").set({
+      title: "520 Diamonds",
+      category: "DIAMOND",
+      gameOrPlatform: "Free Fire MAX",
+      price: 420,
+      badge: "",
+      deliveryNote: "Paused",
+      active: false,
+      soldCount: 0,
+      createdBy: ADMIN_UID,
+      createdAt: t1,
+      updatedAt: t1,
+    })
+  );
+
+  // Player active-only query succeeds; unfiltered list fails
+  await assertSucceeds(aliceDb.collection("storeItems").where("active", "==", true).get());
+  await assertFails(aliceDb.collection("storeItems").get());
+  // Admin can list all packs
+  await assertSucceeds(adminDb.collection("storeItems").get());
+
+  // Admin can toggle active status
+  await assertSucceeds(
+    adminDb.collection("storeItems").doc("paused_pack").update({
+      active: false,
+      deliveryNote: "Temporarily out of stock",
+      updatedAt: t2,
+    })
+  );
+
+  // Player order fails on inactive pack
+  await assertFails(
+    aliceDb.collection("storeOrders").doc("ord_inactive").set({
+      itemId: "paused_pack",
+      userId: ALICE_UID,
+      ign: "AliceFF",
+      phone: "9876500001",
+      itemTitle: "520 Diamonds",
+      category: "DIAMOND",
+      price: 420,
+      targetInfo: "123456789",
+      utr: "123456789012",
+      status: "Pending",
+      deliveryCode: "",
+      adminNote: "",
+      createdAt: t2,
+      updatedAt: t2,
+    })
+  );
+
+  // Player order fails if price tampered
+  await assertFails(
+    aliceDb.collection("storeOrders").doc("ord_tampered_price").set({
+      itemId: "ff_100_dia",
+      userId: ALICE_UID,
+      ign: "AliceFF",
+      phone: "9876500001",
+      itemTitle: "100 Diamonds",
+      category: "DIAMOND",
+      price: 10,
+      targetInfo: "123456789",
+      utr: "123456789012",
+      status: "Pending",
+      deliveryCode: "",
+      adminNote: "",
+      createdAt: t2,
+      updatedAt: t2,
+    })
+  );
+
+  // Player order fails if invalid UTR
+  await assertFails(
+    aliceDb.collection("storeOrders").doc("ord_bad_utr").set({
+      itemId: "ff_100_dia",
+      userId: ALICE_UID,
+      ign: "AliceFF",
+      phone: "9876500001",
+      itemTitle: "100 Diamonds",
+      category: "DIAMOND",
+      price: 85,
+      targetInfo: "123456789",
+      utr: "SHORT",
+      status: "Pending",
+      deliveryCode: "",
+      adminNote: "",
+      createdAt: t2,
+      updatedAt: t2,
+    })
+  );
+
+  // Player order fails if non-empty deliveryCode on create
+  await assertFails(
+    aliceDb.collection("storeOrders").doc("ord_fake_code").set({
+      itemId: "ff_100_dia",
+      userId: ALICE_UID,
+      ign: "AliceFF",
+      phone: "9876500001",
+      itemTitle: "100 Diamonds",
+      category: "DIAMOND",
+      price: 85,
+      targetInfo: "123456789",
+      utr: "123456789012",
+      status: "Pending",
+      deliveryCode: "FAKE-CODE-1234",
+      adminNote: "",
+      createdAt: t2,
+      updatedAt: t2,
+    })
+  );
+
+  // Player order fails with ghost field or future timestamp
+  await assertFails(
+    aliceDb.collection("storeOrders").doc("ord_future").set({
+      itemId: "ff_100_dia",
+      userId: ALICE_UID,
+      ign: "AliceFF",
+      phone: "9876500001",
+      itemTitle: "100 Diamonds",
+      category: "DIAMOND",
+      price: 85,
+      targetInfo: "123456789",
+      utr: "123456789012",
+      status: "Pending",
+      deliveryCode: "",
+      adminNote: "",
+      createdAt: futureTime,
+      updatedAt: futureTime,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("storeOrders").doc("ord_ghost").set({
+      itemId: "ff_100_dia",
+      userId: ALICE_UID,
+      ign: "AliceFF",
+      phone: "9876500001",
+      itemTitle: "100 Diamonds",
+      category: "DIAMOND",
+      price: 85,
+      targetInfo: "123456789",
+      utr: "123456789012",
+      status: "Pending",
+      deliveryCode: "",
+      adminNote: "",
+      extraFlag: true,
+      createdAt: t2,
+      updatedAt: t2,
+    })
+  );
+
+  // Valid player order succeeds
+  await assertSucceeds(
+    aliceDb.collection("storeOrders").doc("ord_alice_1").set({
+      itemId: "ff_100_dia",
+      userId: ALICE_UID,
+      ign: "AliceFF",
+      phone: "9876500001",
+      itemTitle: "100 Diamonds",
+      category: "DIAMOND",
+      price: 85,
+      targetInfo: "123456789",
+      utr: "435678901234",
+      status: "Pending",
+      deliveryCode: "",
+      adminNote: "",
+      createdAt: t2,
+      updatedAt: t2,
+    })
+  );
+
+  // Cross-user isolation & owner queries
+  await assertSucceeds(aliceDb.collection("storeOrders").where("userId", "==", ALICE_UID).get());
+  await assertFails(aliceDb.collection("storeOrders").get());
+  await assertFails(bobDb.collection("storeOrders").doc("ord_alice_1").get());
+  await assertFails(bobDb.collection("storeOrders").where("userId", "==", ALICE_UID).get());
+  await assertFails(
+    aliceDb.collection("storeOrders").doc("ord_alice_1").update({
+      status: "Delivered",
+      deliveryCode: "SELF-HACK",
+      updatedAt: t3,
+    })
+  );
+
+  // Admin atomically marks Delivered and increments soldCount
+  const fulfillBatch = adminDb.batch();
+  fulfillBatch.update(adminDb.collection("storeOrders").doc("ord_alice_1"), {
+    status: "Delivered",
+    deliveryCode: "UID-123456789-SENT",
+    adminNote: "Top-up done!",
+    updatedAt: t3,
+  });
+  fulfillBatch.update(adminDb.collection("storeItems").doc("ff_100_dia"), {
+    soldCount: 1,
+    updatedAt: t3,
+  });
+  await assertSucceeds(fulfillBatch.commit());
+
+  // Re-editing already Delivered order (double fulfill) MUST fail
+  await assertFails(
+    adminDb.collection("storeOrders").doc("ord_alice_1").update({
+      status: "Rejected",
+      adminNote: "Cannot reverse",
+      updatedAt: t4,
+    })
+  );
+
+  // Admin can reject another pending order
+  await assertSucceeds(
+    bobDb.collection("storeOrders").doc("ord_bob_2").set({
+      itemId: "ff_100_dia",
+      userId: BOB_UID,
+      ign: "BobFF",
+      phone: "9876500002",
+      itemTitle: "100 Diamonds",
+      category: "DIAMOND",
+      price: 85,
+      targetInfo: "987654321",
+      utr: "998877665544",
+      status: "Pending",
+      deliveryCode: "",
+      adminNote: "",
+      createdAt: t4,
+      updatedAt: t4,
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("storeOrders").doc("ord_bob_2").update({
+      status: "Rejected",
+      adminNote: "UPI UTR not received",
+      updatedAt: t5,
+    })
+  );
+
+  // Admin can delete a paused store pack
+  await assertSucceeds(adminDb.collection("storeItems").doc("paused_pack").delete());
+});
+

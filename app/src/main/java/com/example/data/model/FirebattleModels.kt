@@ -789,3 +789,66 @@ fun computeBooyahPassXp(
 ): Long = (referralCount.coerceAtLeast(0L) * 40L) +
     (totalBonusClaims.coerceAtLeast(0L) * 10L) +
     (totalAdsWatched.coerceAtLeast(0L) * 15L)
+
+@Keep
+@IgnoreExtraProperties
+data class StoreItem(
+    @DocumentId val id: String = "",
+    val title: String = "",
+    val category: String = "DIAMOND",
+    val gameOrPlatform: String = "Free Fire MAX",
+    val price: Long = 0L,
+    val badge: String = "",
+    val deliveryNote: String = "Delivered in 10–30 min",
+    val active: Boolean = true,
+    val soldCount: Long = 0L,
+    val createdBy: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class StoreOrder(
+    @DocumentId val id: String = "",
+    val itemId: String = "",
+    val userId: String = "",
+    val ign: String = "",
+    val phone: String = "",
+    val itemTitle: String = "",
+    val category: String = "DIAMOND",
+    val price: Long = 0L,
+    val targetInfo: String = "",
+    val utr: String = "",
+    val status: String = "Pending",
+    val deliveryCode: String = "",
+    val adminNote: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+val STORE_CATEGORIES: List<Pair<String, String>> = listOf(
+    "DIAMOND" to "Diamonds",
+    "REDEEM_CODE" to "Redeem Code",
+    "MEMBERSHIP" to "Membership",
+    "UC" to "BGMI UC"
+)
+
+data class StarterStorePack(
+    val id: String,
+    val title: String,
+    val category: String,
+    val gameOrPlatform: String,
+    val price: Long,
+    val badge: String,
+    val deliveryNote: String
+)
+
+val DEFAULT_STARTER_STORE_ITEMS: List<StarterStorePack> = listOf(
+    StarterStorePack("starter_ff_100", "100 Diamonds", "DIAMOND", "Free Fire MAX", 85L, "HOT", "Direct UID Top-Up (10–30 min)"),
+    StarterStorePack("starter_ff_310", "310 Diamonds", "DIAMOND", "Free Fire MAX", 255L, "POPULAR", "Direct UID Top-Up (10–30 min)"),
+    StarterStorePack("starter_ff_weekly", "Weekly Membership", "MEMBERSHIP", "Free Fire MAX", 165L, "BEST", "Direct UID Activation"),
+    StarterStorePack("starter_gp_50", "₹50 Redeem Code", "REDEEM_CODE", "Google Play", 52L, "INSTANT", "Code sent in My Orders"),
+    StarterStorePack("starter_gp_100", "₹100 Redeem Code", "REDEEM_CODE", "Google Play", 104L, "FAST", "Code sent in My Orders"),
+    StarterStorePack("starter_bgmi_60", "60 UC Pack", "UC", "BGMI", 82L, "NEW", "Direct BGMI ID Top-Up")
+)

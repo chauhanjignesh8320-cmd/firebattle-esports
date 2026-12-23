@@ -209,6 +209,33 @@ service cloud.firestore {
              (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 100));
     }
 
+    function isValidStoreItem(data) {
+      return data.title is string && data.title.size() >= 2 && data.title.size() <= 60 &&
+             (data.category == 'DIAMOND' || data.category == 'REDEEM_CODE' || data.category == 'UC' || data.category == 'MEMBERSHIP') &&
+             data.gameOrPlatform is string && data.gameOrPlatform.size() >= 2 && data.gameOrPlatform.size() <= 40 &&
+             data.price is int && data.price >= 10 && data.price <= 20000 &&
+             (!('badge' in data) || (data.badge is string && data.badge.size() <= 20)) &&
+             (!('deliveryNote' in data) || (data.deliveryNote is string && data.deliveryNote.size() <= 100)) &&
+             data.active is bool &&
+             data.soldCount is int && data.soldCount >= 0 && data.soldCount <= 10000000 &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128;
+    }
+
+    function isValidStoreOrder(data) {
+      return data.itemId is string && isValidId(data.itemId) &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.ign is string && data.ign.size() >= 2 && data.ign.size() <= 30 &&
+             data.phone is string && data.phone.matches('^[0-9]{10}$') &&
+             data.itemTitle is string && data.itemTitle.size() >= 2 && data.itemTitle.size() <= 60 &&
+             (data.category == 'DIAMOND' || data.category == 'REDEEM_CODE' || data.category == 'UC' || data.category == 'MEMBERSHIP') &&
+             data.price is int && data.price >= 10 && data.price <= 20000 &&
+             data.targetInfo is string && data.targetInfo.size() >= 3 && data.targetInfo.size() <= 80 &&
+             data.utr is string && data.utr.size() >= 10 && data.utr.size() <= 24 && data.utr.matches('^[A-Za-z0-9]+$') &&
+             (data.status == 'Pending' || data.status == 'Delivered' || data.status == 'Rejected') &&
+             (!('deliveryCode' in data) || (data.deliveryCode is string && data.deliveryCode.size() <= 120)) &&
+             (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 120));
+    }
+
     function isValidLudoTokens(tokens) {
       return tokens is list &&
              tokens.size() == 4 &&
@@ -1401,6 +1428,70 @@ service cloud.firestore {
                           incoming().diff(existing()).affectedKeys().hasOnly(['ign', 'phone', 'proofText', 'status', 'adminNote', 'updatedAt']))
                        );
       allow delete: if isAdmin() && isValidId(claimId);
+    }
+
+    match /storeItems/{itemId} {
+      allow get: if isSignedIn() && isValidId(itemId);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.active == true);
+      allow create: if isAdmin() &&
+                       isValidId(itemId) &&
+                       incoming().createdBy == request.auth.uid &&
+                       incoming().soldCount == 0 &&
+                       incoming().keys().hasAll(['title', 'category', 'gameOrPlatform', 'price', 'active', 'soldCount', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['title', 'category', 'gameOrPlatform', 'price', 'badge', 'deliveryNote', 'active', 'soldCount', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       isValidStoreItem(incoming()) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow update: if isAdmin() &&
+                       isValidId(itemId) &&
+                       isValidStoreItem(incoming()) &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'gameOrPlatform', 'price', 'badge', 'deliveryNote', 'active', 'soldCount', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(itemId);
+    }
+
+    match /storeOrders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) && (
+                    isAdmin() ||
+                    (resource != null && resource.data.userId == request.auth.uid)
+                  );
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(orderId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'Pending' &&
+                       incoming().get('deliveryCode', '') == '' &&
+                       incoming().get('adminNote', '') == '' &&
+                       incoming().keys().hasAll(['itemId', 'userId', 'ign', 'phone', 'itemTitle', 'category', 'price', 'targetInfo', 'utr', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['itemId', 'userId', 'ign', 'phone', 'itemTitle', 'category', 'price', 'targetInfo', 'utr', 'status', 'deliveryCode', 'adminNote', 'createdAt', 'updatedAt']) &&
+                       isValidStoreOrder(incoming()) &&
+                       exists(/databases/$(database)/documents/storeItems/$(incoming().itemId)) &&
+                       get(/databases/$(database)/documents/storeItems/$(incoming().itemId)).data.active == true &&
+                       incoming().itemTitle == get(/databases/$(database)/documents/storeItems/$(incoming().itemId)).data.title &&
+                       incoming().category == get(/databases/$(database)/documents/storeItems/$(incoming().itemId)).data.category &&
+                       incoming().price == get(/databases/$(database)/documents/storeItems/$(incoming().itemId)).data.price &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow update: if isAdmin() &&
+                       isValidId(orderId) &&
+                       isValidStoreOrder(incoming()) &&
+                       existing().status == 'Pending' &&
+                       (incoming().status == 'Delivered' || incoming().status == 'Rejected') &&
+                       incoming().itemId == existing().itemId &&
+                       incoming().userId == existing().userId &&
+                       incoming().ign == existing().ign &&
+                       incoming().phone == existing().phone &&
+                       incoming().itemTitle == existing().itemTitle &&
+                       incoming().category == existing().category &&
+                       incoming().price == existing().price &&
+                       incoming().targetInfo == existing().targetInfo &&
+                       incoming().utr == existing().utr &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'deliveryCode', 'adminNote', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(orderId);
     }
 
     match /referralMilestones/{claimId} {

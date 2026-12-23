@@ -17,6 +17,8 @@ import com.example.data.model.DepositRequest
 import com.example.data.model.MatchRegistration
 import com.example.data.model.ReferralMilestoneClaim
 import com.example.data.model.ReferralRecord
+import com.example.data.model.StoreItem
+import com.example.data.model.StoreOrder
 import com.example.data.model.TaskClaim
 import com.example.data.model.TournamentMatch
 import com.example.data.model.UiState
@@ -130,6 +132,14 @@ class PlayerViewModel(
 
     val myPassClaimsState: StateFlow<UiState<List<BooyahPassClaim>>> = repository.observeMyPassClaims(currentUserId)
         .toUiState("booyah pass claims")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
+
+    val activeStoreItemsState: StateFlow<UiState<List<StoreItem>>> = repository.observeActiveStoreItems(currentUserId)
+        .toUiState("store packs")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
+
+    val myStoreOrdersState: StateFlow<UiState<List<StoreOrder>>> = repository.observeMyStoreOrders(currentUserId)
+        .toUiState("store orders")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
 
     private var referralCodeEnsured = false
@@ -501,6 +511,33 @@ class PlayerViewModel(
         runAction("Withdrawal request submitted!") {
             repository.submitWithdrawalAtomic(profile, amount, upiId).also {
                 if (it.isSuccess) onSuccess()
+            }
+        }
+    }
+
+    fun submitStoreOrder(
+        item: StoreItem,
+        profile: UserProfile,
+        targetInfo: String,
+        utr: String,
+        onSuccess: () -> Unit = {}
+    ) {
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val result = repository.submitStoreOrderAtomic(item, profile, targetInfo, utr)
+                result.fold(
+                    onSuccess = {
+                        _events.tryEmit("💎 Order placed! Admin will verify UPI & deliver shortly.")
+                        onSuccess()
+                    },
+                    onFailure = { err ->
+                        _events.tryEmit(err.localizedMessage ?: "Could not submit store order.")
+                    }
+                )
+            } finally {
+                _isBusy.value = false
             }
         }
     }

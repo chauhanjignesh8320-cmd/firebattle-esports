@@ -113,6 +113,8 @@ import com.example.data.model.LEGACY_VERCEL_URL
 import com.example.data.model.MatchRegistration
 import com.example.data.model.OwnerPayout
 import com.example.data.model.ReferPassPurchase
+import com.example.data.model.StoreItem
+import com.example.data.model.StoreOrder
 import com.example.data.model.TaskClaim
 import com.example.data.model.TournamentMatch
 import com.example.data.model.UiState
@@ -161,6 +163,8 @@ fun AdminDashboardScreen(
     dailyBonusStatesState: UiState<List<DailyBonusState>> = UiState.Success(emptyList()),
     allVipPassesState: UiState<List<VipPassPurchase>> = UiState.Success(emptyList()),
     allReferPassesState: UiState<List<ReferPassPurchase>> = UiState.Success(emptyList()),
+    storeItemsState: UiState<List<StoreItem>> = UiState.Success(emptyList()),
+    storeOrdersState: UiState<List<StoreOrder>> = UiState.Success(emptyList()),
     isBusy: Boolean,
     openDepositsTrigger: Int = 0,
     autoSchedule: AutoMatchSchedule = AutoMatchSchedule(),
@@ -183,6 +187,12 @@ fun AdminDashboardScreen(
     onDeleteAppTask: (String) -> Unit = {},
     onApproveTaskClaim: (TaskClaim) -> Unit = {},
     onRejectTaskClaim: (String) -> Unit = {},
+    onSeedStarterStoreItems: () -> Unit = {},
+    onCreateStoreItem: (String, String, String, String, String, String, () -> Unit) -> Unit = { _, _, _, _, _, _, _ -> },
+    onToggleStoreItem: (StoreItem) -> Unit = {},
+    onDeleteStoreItem: (String) -> Unit = {},
+    onFulfillStoreOrder: (StoreOrder, String, String, () -> Unit) -> Unit = { _, _, _, _ -> },
+    onRejectStoreOrder: (String, String) -> Unit = { _, _ -> },
     onWithdrawOwnerProfit: (amountText: String, upiId: String, note: String, availableProfit: Long, onSuccess: () -> Unit) -> Unit,
     onPayMatchReward: (
         matchId: String,
@@ -286,6 +296,8 @@ fun AdminDashboardScreen(
                         dailyBonusStatesState = dailyBonusStatesState,
                         allVipPassesState = allVipPassesState,
                         allReferPassesState = allReferPassesState,
+                        storeItemsState = storeItemsState,
+                        storeOrdersState = storeOrdersState,
                         isBusy = isBusy,
                         autoSchedule = autoSchedule,
                         onRefreshApkDownloads = onRefreshApkDownloads,
@@ -306,6 +318,12 @@ fun AdminDashboardScreen(
                         onDeleteAppTask = onDeleteAppTask,
                         onApproveTaskClaim = onApproveTaskClaim,
                         onRejectTaskClaim = onRejectTaskClaim,
+                        onSeedStarterStoreItems = onSeedStarterStoreItems,
+                        onCreateStoreItem = onCreateStoreItem,
+                        onToggleStoreItem = onToggleStoreItem,
+                        onDeleteStoreItem = onDeleteStoreItem,
+                        onFulfillStoreOrder = onFulfillStoreOrder,
+                        onRejectStoreOrder = onRejectStoreOrder,
                         onOpenProfitWithdraw = { showProfitWithdrawDialog = true },
                         onRequestPayPlayer = { match, reg -> rewardTarget = match to reg },
                         modifier = Modifier.widthIn(max = 860.dp)
@@ -373,6 +391,8 @@ fun AdminDashboardScreen(
                     dailyBonusStatesState = dailyBonusStatesState,
                     allVipPassesState = allVipPassesState,
                     allReferPassesState = allReferPassesState,
+                    storeItemsState = storeItemsState,
+                    storeOrdersState = storeOrdersState,
                     isBusy = isBusy,
                     autoSchedule = autoSchedule,
                     onRefreshApkDownloads = onRefreshApkDownloads,
@@ -393,6 +413,12 @@ fun AdminDashboardScreen(
                     onDeleteAppTask = onDeleteAppTask,
                     onApproveTaskClaim = onApproveTaskClaim,
                     onRejectTaskClaim = onRejectTaskClaim,
+                    onSeedStarterStoreItems = onSeedStarterStoreItems,
+                    onCreateStoreItem = onCreateStoreItem,
+                    onToggleStoreItem = onToggleStoreItem,
+                    onDeleteStoreItem = onDeleteStoreItem,
+                    onFulfillStoreOrder = onFulfillStoreOrder,
+                    onRejectStoreOrder = onRejectStoreOrder,
                     onOpenProfitWithdraw = { showProfitWithdrawDialog = true },
                     onRequestPayPlayer = { match, reg -> rewardTarget = match to reg },
                     modifier = Modifier.padding(innerPadding)
@@ -577,6 +603,8 @@ private fun AdminTabBody(
     dailyBonusStatesState: UiState<List<DailyBonusState>>,
     allVipPassesState: UiState<List<VipPassPurchase>>,
     allReferPassesState: UiState<List<ReferPassPurchase>>,
+    storeItemsState: UiState<List<StoreItem>>,
+    storeOrdersState: UiState<List<StoreOrder>>,
     isBusy: Boolean,
     autoSchedule: AutoMatchSchedule,
     onRefreshApkDownloads: () -> Unit,
@@ -597,6 +625,12 @@ private fun AdminTabBody(
     onDeleteAppTask: (String) -> Unit,
     onApproveTaskClaim: (TaskClaim) -> Unit,
     onRejectTaskClaim: (String) -> Unit,
+    onSeedStarterStoreItems: () -> Unit,
+    onCreateStoreItem: (String, String, String, String, String, String, () -> Unit) -> Unit,
+    onToggleStoreItem: (StoreItem) -> Unit,
+    onDeleteStoreItem: (String) -> Unit,
+    onFulfillStoreOrder: (StoreOrder, String, String, () -> Unit) -> Unit,
+    onRejectStoreOrder: (String, String) -> Unit,
     onOpenProfitWithdraw: () -> Unit,
     onRequestPayPlayer: (TournamentMatch, MatchRegistration) -> Unit,
     modifier: Modifier = Modifier
@@ -764,6 +798,15 @@ private fun AdminTabBody(
                 item {
                     AdminDepositAlertsCard()
                 }
+                item {
+                    val storeOrders = (storeOrdersState as? UiState.Success)?.data.orEmpty()
+                    AdminStoreOrdersCard(
+                        orders = storeOrders,
+                        isBusy = isBusy,
+                        onDeliverOrder = onFulfillStoreOrder,
+                        onRejectOrder = onRejectStoreOrder
+                    )
+                }
                 when (depositsState) {
                     is UiState.Loading -> item { CircularProgressIndicator(color = BlazeOrange) }
                     is UiState.Error -> item { ErrorBannerCard(depositsState.message) }
@@ -878,6 +921,17 @@ private fun AdminTabBody(
                         onDeleteTask = onDeleteAppTask,
                         onApproveClaim = onApproveTaskClaim,
                         onRejectClaim = onRejectTaskClaim
+                    )
+                }
+                item {
+                    val storeItems = (storeItemsState as? UiState.Success)?.data.orEmpty()
+                    AdminStoreItemsCard(
+                        items = storeItems,
+                        isBusy = isBusy,
+                        onSeedStarterPacks = onSeedStarterStoreItems,
+                        onCreateItem = onCreateStoreItem,
+                        onToggleItemActive = onToggleStoreItem,
+                        onDeleteItem = onDeleteStoreItem
                     )
                 }
                 item {

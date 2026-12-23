@@ -300,11 +300,14 @@ private fun AuthenticatedArenaShell(
     val activeTasksState by playerViewModel.activeTasksState.collectAsStateWithLifecycle()
     val myTaskClaimsState by playerViewModel.myTaskClaimsState.collectAsStateWithLifecycle()
     val myPassClaimsState by playerViewModel.myPassClaimsState.collectAsStateWithLifecycle()
+    val activeStoreItemsState by playerViewModel.activeStoreItemsState.collectAsStateWithLifecycle()
+    val myStoreOrdersState by playerViewModel.myStoreOrdersState.collectAsStateWithLifecycle()
     val playerBusy by playerViewModel.isBusy.collectAsStateWithLifecycle()
 
     var currentMode by rememberSaveable { mutableStateOf(AppMode.PLAYER) }
     var selectedPlayerTab by rememberSaveable { mutableStateOf(PlayerTab.TOURNAMENTS) }
     var showEarnArena by rememberSaveable { mutableStateOf(false) }
+    var showStoreScreen by rememberSaveable { mutableStateOf(false) }
     var alertsDialogTrigger by rememberSaveable { mutableStateOf(0) }
     var adminDepositsTabTrigger by rememberSaveable { mutableIntStateOf(0) }
     var askedNotificationPermission by rememberSaveable { mutableStateOf(false) }
@@ -453,6 +456,7 @@ private fun AuthenticatedArenaShell(
         if (openRoomAlertsSignal > 0) {
             currentMode = AppMode.PLAYER
             showEarnArena = false
+            showStoreScreen = false
             selectedPlayerTab = PlayerTab.TOURNAMENTS
             alertsDialogTrigger += 1
             onConsumeOpenRoomAlerts()
@@ -470,6 +474,7 @@ private fun AuthenticatedArenaShell(
             val prefs = context.getSharedPreferences("firebattle_prefs", Context.MODE_PRIVATE)
             prefs.edit().remove("pending_phonepe_order_id").apply()
             showEarnArena = false
+            showStoreScreen = false
             selectedPlayerTab = PlayerTab.WALLET
             currentMode = AppMode.PLAYER
             playerViewModel.verifyPhonePeOrder(phonePeReturnOrderId)
@@ -490,6 +495,7 @@ private fun AuthenticatedArenaShell(
         if (referralDeepLinkTrigger > 0 || prof.referredByCode.isBlank()) {
             currentMode = AppMode.PLAYER
             showEarnArena = false
+            showStoreScreen = false
             selectedPlayerTab = PlayerTab.REFER
             when {
                 prof.referralCode.equals(initialReferralCode, ignoreCase = true) -> {
@@ -617,7 +623,7 @@ private fun AuthenticatedArenaShell(
                     snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                     topBar = {
                         val hideTopBar = currentMode == AppMode.PLAYER &&
-                            (selectedPlayerTab == PlayerTab.WALLET || showEarnArena)
+                            (selectedPlayerTab == PlayerTab.WALLET || showEarnArena || showStoreScreen)
                         if (!hideTopBar) {
                             FirebattleTopBar(
                                 currentMode = currentMode,
@@ -673,6 +679,8 @@ private fun AuthenticatedArenaShell(
                             val allDailyBonusStates by adminViewModel.allDailyBonusStates.collectAsStateWithLifecycle()
                             val allVipPasses by adminViewModel.allVipPassesState.collectAsStateWithLifecycle()
                             val allReferPasses by adminViewModel.allReferPassesState.collectAsStateWithLifecycle()
+                            val allStoreItems by adminViewModel.allStoreItemsState.collectAsStateWithLifecycle()
+                            val allStoreOrders by adminViewModel.allStoreOrdersState.collectAsStateWithLifecycle()
                             val adminBusy by adminViewModel.isBusy.collectAsStateWithLifecycle()
 
                             var savedAutoSchedule by remember {
@@ -695,6 +703,8 @@ private fun AuthenticatedArenaShell(
                                 dailyBonusStatesState = allDailyBonusStates,
                                 allVipPassesState = allVipPasses,
                                 allReferPassesState = allReferPasses,
+                                storeItemsState = allStoreItems,
+                                storeOrdersState = allStoreOrders,
                                 isBusy = adminBusy,
                                 openDepositsTrigger = adminDepositsTabTrigger,
                                 autoSchedule = savedAutoSchedule,
@@ -774,6 +784,24 @@ private fun AuthenticatedArenaShell(
                                 onRejectTaskClaim = { claimId ->
                                     adminViewModel.rejectTaskClaim(claimId)
                                 },
+                                onSeedStarterStoreItems = {
+                                    adminViewModel.seedStarterStoreItems()
+                                },
+                                onCreateStoreItem = { title, category, gameOrPlatform, priceText, badge, deliveryNote, onSuccess ->
+                                    adminViewModel.createStoreItem(title, category, gameOrPlatform, priceText, badge, deliveryNote, onSuccess)
+                                },
+                                onToggleStoreItem = { item ->
+                                    adminViewModel.toggleStoreItemActive(item)
+                                },
+                                onDeleteStoreItem = { itemId ->
+                                    adminViewModel.deleteStoreItem(itemId)
+                                },
+                                onFulfillStoreOrder = { order, deliveryCode, note, onSuccess ->
+                                    adminViewModel.fulfillStoreOrder(order, deliveryCode, note, onSuccess)
+                                },
+                                onRejectStoreOrder = { orderId, reason ->
+                                    adminViewModel.rejectStoreOrder(orderId, reason)
+                                },
                                 onWithdrawOwnerProfit = { amountText, upiId, note, availableProfit, onSuccess ->
                                     adminViewModel.withdrawOwnerProfit(
                                         amountText = amountText,
@@ -818,8 +846,12 @@ private fun AuthenticatedArenaShell(
                                 activeTasks = (activeTasksState as? UiState.Success)?.data.orEmpty(),
                                 myTaskClaims = (myTaskClaimsState as? UiState.Success)?.data.orEmpty(),
                                 myPassClaims = (myPassClaimsState as? UiState.Success)?.data.orEmpty(),
+                                storeItems = (activeStoreItemsState as? UiState.Success)?.data.orEmpty(),
+                                myStoreOrders = (myStoreOrdersState as? UiState.Success)?.data.orEmpty(),
                                 showEarnArena = showEarnArena,
                                 onSetShowEarnArena = { showEarnArena = it },
+                                showStoreScreen = showStoreScreen,
+                                onSetShowStoreScreen = { showStoreScreen = it },
                                 selectedTab = selectedPlayerTab,
                                 onSelectTab = { selectedPlayerTab = it },
                                 alertsDialogTrigger = alertsDialogTrigger,
@@ -866,6 +898,9 @@ private fun AuthenticatedArenaShell(
                                 },
                                 onSubmitTaskClaim = { task, proofText, onSuccess ->
                                     playerViewModel.submitTaskClaim(task, profile, proofText, onSuccess)
+                                },
+                                onSubmitStoreOrder = { item, targetInfo, utr, onSuccess ->
+                                    playerViewModel.submitStoreOrder(item, profile, targetInfo, utr, onSuccess)
                                 },
                                 onUpdateProfile = { ign, gameUid, phone, onSuccess ->
                                     playerViewModel.saveProfile(ign, gameUid, phone, isExisting = true, onSuccess = onSuccess)
