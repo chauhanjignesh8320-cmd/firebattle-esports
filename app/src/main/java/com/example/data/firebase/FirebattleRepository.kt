@@ -26,7 +26,12 @@ import com.example.data.model.OwnerPayout
 import com.example.data.model.ReferPassPurchase
 import com.example.data.model.ReferralMilestoneClaim
 import com.example.data.model.ReferralRecord
+import com.example.data.model.DEFAULT_STARTER_PRO_GUIDES
 import com.example.data.model.DEFAULT_STARTER_STORE_ITEMS
+import com.example.data.model.ProGuide
+import com.example.data.model.ProGuideEntitlement
+import com.example.data.model.ProGuideOrder
+import com.example.data.model.ProGuideSecret
 import com.example.data.model.ServerClock
 import com.example.data.model.StoreItem
 import com.example.data.model.StoreOrder
@@ -3328,6 +3333,411 @@ class FirebattleRepository(
         }
     }
 
+    fun observeActiveProGuides(currentUserId: String?): Flow<List<ProGuide>> {
+        if (currentUserId.isNullOrBlank()) return kotlinx.coroutines.flow.flowOf(emptyList())
+        return db.collection("proGuides")
+            .whereEqualTo("active", true)
+            .snapshots()
+            .map { snap ->
+                snap.documents.mapNotNull { doc ->
+                    doc.toObject(ProGuide::class.java)?.copy(id = doc.id)
+                }.sortedWith(compareBy<ProGuide> { it.price }.thenBy { it.title })
+            }
+            .catch { err ->
+                if (err is CancellationException) throw err
+                handleFirestoreError(err, OperationType.LIST, "proGuides")
+                throw err
+            }
+    }
+
+    fun observeAllProGuides(currentUserId: String?): Flow<List<ProGuide>> {
+        if (currentUserId.isNullOrBlank()) return kotlinx.coroutines.flow.flowOf(emptyList())
+        return db.collection("proGuides")
+            .snapshots()
+            .map { snap ->
+                snap.documents.mapNotNull { doc ->
+                    doc.toObject(ProGuide::class.java)?.copy(id = doc.id)
+                }.sortedByDescending { it.createdAt?.seconds ?: 0L }
+            }
+            .catch { err ->
+                if (err is CancellationException) throw err
+                handleFirestoreError(err, OperationType.LIST, "proGuides")
+                throw err
+            }
+    }
+
+    fun observeMyProGuideOrders(currentUserId: String?): Flow<List<ProGuideOrder>> {
+        if (currentUserId.isNullOrBlank()) return kotlinx.coroutines.flow.flowOf(emptyList())
+        return db.collection("proGuideOrders")
+            .whereEqualTo("userId", currentUserId)
+            .snapshots()
+            .map { snap ->
+                snap.documents.mapNotNull { doc ->
+                    doc.toObject(ProGuideOrder::class.java)?.copy(id = doc.id)
+                }.sortedByDescending { it.createdAt?.seconds ?: 0L }
+            }
+            .catch { err ->
+                if (err is CancellationException) throw err
+                handleFirestoreError(err, OperationType.LIST, "proGuideOrders")
+                throw err
+            }
+    }
+
+    fun observeAllProGuideOrders(currentUserId: String?): Flow<List<ProGuideOrder>> {
+        if (currentUserId.isNullOrBlank()) return kotlinx.coroutines.flow.flowOf(emptyList())
+        return db.collection("proGuideOrders")
+            .snapshots()
+            .map { snap ->
+                snap.documents.mapNotNull { doc ->
+                    doc.toObject(ProGuideOrder::class.java)?.copy(id = doc.id)
+                }.sortedWith(
+                    compareBy<ProGuideOrder> { if (it.status == "Pending") 0 else 1 }
+                        .thenByDescending { it.createdAt?.seconds ?: 0L }
+                )
+            }
+            .catch { err ->
+                if (err is CancellationException) throw err
+                handleFirestoreError(err, OperationType.LIST, "proGuideOrders")
+                throw err
+            }
+    }
+
+    fun observeMyProGuideEntitlements(currentUserId: String?): Flow<List<ProGuideEntitlement>> {
+        if (currentUserId.isNullOrBlank()) return kotlinx.coroutines.flow.flowOf(emptyList())
+        return db.collection("proGuideEntitlements")
+            .whereEqualTo("userId", currentUserId)
+            .snapshots()
+            .map { snap ->
+                snap.documents.mapNotNull { doc ->
+                    doc.toObject(ProGuideEntitlement::class.java)?.copy(id = doc.id)
+                }
+            }
+            .catch { err ->
+                if (err is CancellationException) throw err
+                handleFirestoreError(err, OperationType.LIST, "proGuideEntitlements")
+                throw err
+            }
+    }
+
+    suspend fun fetchProGuideSecret(guideId: String): Result<ProGuideSecret> {
+        val path = "proGuideSecrets/$guideId"
+        return try {
+            requireUserId()
+            require(guideId.isNotBlank()) { "Guide ID missing." }
+            val snap = db.collection("proGuideSecrets").document(guideId).get().await()
+            if (!snap.exists()) {
+                return Result.failure(IllegalStateException("Guide details not found yet."))
+            }
+            val secret = snap.toObject(ProGuideSecret::class.java)?.copy(guideId = snap.id)
+                ?: return Result.failure(IllegalStateException("Could not read guide details."))
+            Result.success(secret)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun seedStarterProGuides(): Result<Int> {
+        val path = "proGuides"
+        return try {
+            val uid = requireUserId()
+            val existing = db.collection("proGuides").get().await().documents.map { it.id }.toSet()
+            val missing = DEFAULT_STARTER_PRO_GUIDES.filter { it.id !in existing }
+            if (missing.isEmpty()) return Result.success(0)
+            val batch = db.batch()
+            missing.forEach { pack ->
+                val guideRef = db.collection("proGuides").document(pack.id)
+                val secretRef = db.collection("proGuideSecrets").document(pack.id)
+                batch.set(
+                    guideRef,
+                    mapOf(
+                        "title" to pack.title.take(60),
+                        "deviceCategory" to pack.deviceCategory,
+                        "price" to pack.price.coerceIn(5L, 999L),
+                        "badge" to pack.badge.take(20),
+                        "shortPreview" to pack.shortPreview.take(140),
+                        "active" to true,
+                        "soldCount" to 0L,
+                        "createdBy" to uid,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                batch.set(
+                    secretRef,
+                    mapOf(
+                        "guideId" to pack.id,
+                        "generalSens" to pack.generalSens.coerceIn(0L, 200L),
+                        "redDot" to pack.redDot.coerceIn(0L, 200L),
+                        "scope2x" to pack.scope2x.coerceIn(0L, 200L),
+                        "scope4x" to pack.scope4x.coerceIn(0L, 200L),
+                        "sniperScope" to pack.sniperScope.coerceIn(0L, 200L),
+                        "freeLook" to pack.freeLook.coerceIn(0L, 200L),
+                        "dpiText" to pack.dpiText.take(120),
+                        "fireButtonSize" to pack.fireButtonSize.take(120),
+                        "hudType" to pack.hudType.take(120),
+                        "tips" to pack.tips.take(1200),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            batch.commit().await()
+            Result.success(missing.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun createProGuideWithSecret(
+        title: String,
+        deviceCategory: String,
+        price: Long,
+        badge: String,
+        shortPreview: String,
+        generalSens: Long,
+        redDot: Long,
+        scope2x: Long,
+        scope4x: Long,
+        sniperScope: Long,
+        freeLook: Long,
+        dpiText: String,
+        fireButtonSize: String,
+        hudType: String,
+        tips: String
+    ): Result<Unit> {
+        val cleanTitle = title.trim().take(60)
+        val cleanCat = deviceCategory.trim().uppercase()
+        val path = "proGuides"
+        return try {
+            val uid = requireUserId()
+            require(cleanTitle.length >= 2) { "Enter a guide title (min 2 chars)." }
+            require(cleanCat in VALID_PRO_GUIDE_CATEGORIES) { "Invalid guide category." }
+            require(price in 5L..999L) { "Price must be between ₹5 and ₹999." }
+            require(dpiText.trim().isNotEmpty() && fireButtonSize.trim().isNotEmpty() && hudType.trim().isNotEmpty()) {
+                "Enter DPI, Fire Button size, and HUD type."
+            }
+            require(tips.trim().length >= 2) { "Enter at least one headshot tip." }
+
+            val guideRef = db.collection("proGuides").document()
+            val secretRef = db.collection("proGuideSecrets").document(guideRef.id)
+            val batch = db.batch()
+            batch.set(
+                guideRef,
+                mapOf(
+                    "title" to cleanTitle,
+                    "deviceCategory" to cleanCat,
+                    "price" to price,
+                    "badge" to badge.trim().uppercase().take(20),
+                    "shortPreview" to shortPreview.trim().take(140),
+                    "active" to true,
+                    "soldCount" to 0L,
+                    "createdBy" to uid,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.set(
+                secretRef,
+                mapOf(
+                    "guideId" to guideRef.id,
+                    "generalSens" to generalSens.coerceIn(0L, 200L),
+                    "redDot" to redDot.coerceIn(0L, 200L),
+                    "scope2x" to scope2x.coerceIn(0L, 200L),
+                    "scope4x" to scope4x.coerceIn(0L, 200L),
+                    "sniperScope" to sniperScope.coerceIn(0L, 200L),
+                    "freeLook" to freeLook.coerceIn(0L, 200L),
+                    "dpiText" to dpiText.trim().take(120),
+                    "fireButtonSize" to fireButtonSize.trim().take(120),
+                    "hudType" to hudType.trim().take(120),
+                    "tips" to tips.trim().take(1200),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleProGuideActive(guideId: String, active: Boolean): Result<Unit> {
+        val path = "proGuides/$guideId"
+        return try {
+            requireUserId()
+            require(guideId.isNotBlank()) { "Guide ID missing." }
+            db.collection("proGuides").document(guideId).update(
+                mapOf("active" to active, "updatedAt" to FieldValue.serverTimestamp())
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteProGuide(guideId: String): Result<Unit> {
+        val path = "proGuides/$guideId"
+        return try {
+            requireUserId()
+            require(guideId.isNotBlank()) { "Guide ID missing." }
+            val batch = db.batch()
+            batch.delete(db.collection("proGuides").document(guideId))
+            batch.delete(db.collection("proGuideSecrets").document(guideId))
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun submitProGuideOrderAtomic(
+        guide: ProGuide,
+        profile: UserProfile,
+        utr: String
+    ): Result<String> {
+        val cleanUtr = utr.trim().filter { it.isLetterOrDigit() }.uppercase()
+        var path = "proGuideOrders"
+        return try {
+            val uid = requireUserId()
+            check(uid == profile.userId) { "Signed-in user changed; refusing order." }
+            require(guide.id.isNotBlank() && guide.active) { "This guide pack is currently unavailable." }
+            require(cleanUtr.length in 10..24 && UTR_REGEX.matches(cleanUtr)) {
+                "Invalid payment reference ID."
+            }
+            val orderRef = db.collection("proGuideOrders").document()
+            val guideRef = db.collection("proGuides").document(guide.id)
+            path = orderRef.path
+            db.runTransaction { tx ->
+                val guideSnap = tx.get(guideRef)
+                if (!guideSnap.exists() || !(guideSnap.getBoolean("active") ?: false)) {
+                    throw IllegalStateException("This guide pack was paused or removed by Admin.")
+                }
+                val liveTitle = (guideSnap.getString("title") ?: guide.title).take(60)
+                val liveCat = (guideSnap.getString("deviceCategory") ?: guide.deviceCategory).uppercase()
+                val livePrice = (guideSnap.getLong("price") ?: guide.price).coerceIn(5L, 999L)
+                tx.set(
+                    orderRef,
+                    mapOf(
+                        "guideId" to guide.id,
+                        "userId" to uid,
+                        "ign" to profile.ign.ifBlank { "Player" }.take(30),
+                        "phone" to profile.phone.filter { it.isDigit() }.take(10),
+                        "guideTitle" to liveTitle,
+                        "deviceCategory" to liveCat,
+                        "price" to livePrice,
+                        "utr" to cleanUtr,
+                        "status" to "Pending",
+                        "adminNote" to "",
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }.await()
+            Result.success(orderRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun approveProGuideOrderAtomic(
+        order: ProGuideOrder,
+        adminNote: String = "Unlocked! Check Pro Sensitivity & HUD."
+    ): Result<Unit> {
+        val path = "proGuideOrders/${order.id}"
+        return try {
+            requireUserId()
+            require(order.id.isNotBlank() && order.userId.isNotBlank() && order.guideId.isNotBlank()) {
+                "Order data incomplete."
+            }
+            val orderRef = db.collection("proGuideOrders").document(order.id)
+            val guideRef = db.collection("proGuides").document(order.guideId)
+            val entId = "${order.userId}_${order.guideId}"
+            val entRef = db.collection("proGuideEntitlements").document(entId)
+            db.runTransaction { tx ->
+                val orderSnap = tx.get(orderRef)
+                if (!orderSnap.exists()) throw IllegalStateException("Order not found.")
+                if (orderSnap.getString("status") != "Pending") {
+                    throw IllegalStateException("This order is already processed.")
+                }
+                val guideSnap = tx.get(guideRef)
+                val entSnap = tx.get(entRef)
+                tx.update(
+                    orderRef,
+                    mapOf(
+                        "status" to "Approved",
+                        "adminNote" to adminNote.trim().take(120),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                if (!entSnap.exists()) {
+                    tx.set(
+                        entRef,
+                        mapOf(
+                            "userId" to order.userId,
+                            "guideId" to order.guideId,
+                            "orderId" to order.id,
+                            "pricePaid" to order.price.coerceIn(5L, 999L),
+                            "unlockedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                if (guideSnap.exists()) {
+                    val prevSold = (guideSnap.getLong("soldCount") ?: 0L).coerceAtLeast(0L)
+                    tx.update(
+                        guideRef,
+                        mapOf(
+                            "soldCount" to (prevSold + 1L),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun rejectProGuideOrder(orderId: String, reason: String = "UPI payment not verified"): Result<Unit> {
+        val path = "proGuideOrders/$orderId"
+        return try {
+            requireUserId()
+            require(orderId.isNotBlank()) { "Order ID missing." }
+            db.collection("proGuideOrders").document(orderId).update(
+                mapOf(
+                    "status" to "Rejected",
+                    "adminNote" to reason.trim().take(120),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     companion object {
         private val PHONE_REGEX = Regex("^[0-9]{10}$")
         private val REFERRAL_CODE_REGEX = Regex("^[A-Z0-9]{6,16}$")
@@ -3336,6 +3746,7 @@ class FirebattleRepository(
         private val VALID_MATCH_MODES = setOf("Custom", "Clash Squad", "Lone Wolf")
         private val VALID_TEAM_FORMATS = setOf("1vs1", "2vs2", "3vs3", "4vs4", "Full Map")
         private val VALID_STORE_CATEGORIES = setOf("DIAMOND", "REDEEM_CODE", "UC", "MEMBERSHIP")
+        private val VALID_PRO_GUIDE_CATEGORIES = setOf("LOW_END", "MID_HIGH", "HUD_PRO", "ONE_TAP")
         const val BOOTSTRAPPED_ADMIN_EMAIL = "chauhanjignesh8320@gmail.com"
     }
 }

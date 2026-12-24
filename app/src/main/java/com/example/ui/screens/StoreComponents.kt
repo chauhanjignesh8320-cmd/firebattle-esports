@@ -24,7 +24,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -67,7 +66,6 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AppSettings
@@ -547,7 +545,7 @@ private fun PlayerStoreOrderCard(
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text(
-                        text = "ID/Info: ${order.targetInfo} • UTR: ${order.utr}",
+                        text = "ID/Info: ${order.targetInfo} • Ref: ${order.utr}",
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = JetBrainsMonoFamily,
                         color = TextSecondary,
@@ -632,7 +630,7 @@ private fun StoreCheckoutDialog(
     var targetInfo by rememberSaveable(item.id) {
         mutableStateOf(if (isRedeem) profile.phone else profile.gameUid)
     }
-    var utr by rememberSaveable(item.id) { mutableStateOf("") }
+    val hasValidTarget = targetInfo.trim().length >= 3
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = CoinGold,
@@ -654,7 +652,7 @@ private fun StoreCheckoutDialog(
                     fontWeight = FontWeight.ExtraBold
                 )
                 Text(
-                    text = "${item.gameOrPlatform} • Pay ₹${item.price} via UPI",
+                    text = "${item.gameOrPlatform} • ₹${item.price} Auto UPI Payment",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
@@ -665,25 +663,8 @@ private fun StoreCheckoutDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                UpiQrPaymentCard(
-                    upiId = settings.upiId,
-                    upiName = settings.upiName,
-                    amount = item.price,
-                    onFeedback = onFeedback,
-                    showQrSection = true,
-                    buttonContainerColor = EmeraldWin,
-                    buttonContentColor = ArenaObsidian,
-                    buttonTestTag = "store_open_upi_button",
-                    isBusy = isBusy,
-                    prefsKeyPrefix = "store_${item.id}",
-                    transactionNotePrefix = "Store ${item.title}".take(28),
-                    onUpiRefCaptured = { refId ->
-                        if (refId.isNotBlank()) utr = refId.filter { it.isLetterOrDigit() }.uppercase().take(24)
-                    }
-                )
-
                 OutlinedTextField(
                     value = targetInfo,
                     onValueChange = { targetInfo = it.take(80) },
@@ -701,42 +682,54 @@ private fun StoreCheckoutDialog(
                         .testTag("store_target_input")
                 )
 
-                OutlinedTextField(
-                    value = utr,
-                    onValueChange = { utr = it.filter { ch -> ch.isLetterOrDigit() }.uppercase().take(24) },
-                    label = { Text("12-Digit UPI UTR / Ref ID") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
-                    colors = fieldColors,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("store_utr_input")
+                if (!hasValidTarget) {
+                    Text(
+                        text = if (isRedeem) {
+                            "Enter your WhatsApp number or email to unlock payment."
+                        } else {
+                            "Enter your Game Player UID to unlock payment."
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = BlazeOrange
+                    )
+                }
+
+                UpiQrPaymentCard(
+                    upiId = settings.upiId,
+                    upiName = settings.upiName,
+                    amount = item.price,
+                    onFeedback = onFeedback,
+                    showQrSection = false,
+                    compactButtonOnly = true,
+                    buttonContainerColor = EmeraldWin,
+                    buttonContentColor = ArenaObsidian,
+                    buttonTestTag = "store_open_upi_button",
+                    payButtonLabel = "Pay ₹${item.price} via PhonePe / GPay / Paytm",
+                    compactCaption = "1-Tap Auto Payment • Order auto-sends to Admin after UPI pay",
+                    isBusy = isBusy || !hasValidTarget,
+                    prefsKeyPrefix = "store_${item.id}",
+                    transactionNotePrefix = "Store ${item.title}".take(28),
+                    onAutoSubmitUpiDeposit = { _, capturedRef ->
+                        val cleanRef = capturedRef.filter { it.isLetterOrDigit() }.uppercase().take(24)
+                        val resolvedTarget = targetInfo.trim().ifBlank {
+                            if (isRedeem) profile.phone else profile.gameUid
+                        }
+                        if (resolvedTarget.length >= 3 && cleanRef.length >= 10) {
+                            onSubmit(resolvedTarget, cleanRef)
+                        }
+                    }
                 )
             }
         },
-        confirmButton = {
-            Button(
-                onClick = { onSubmit(targetInfo, utr) },
-                enabled = !isBusy && targetInfo.trim().length >= 3 && utr.trim().length >= 10,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = CoinGold,
-                    contentColor = ArenaObsidian
-                ),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("store_confirm_order_button")
-            ) {
-                Text(if (isBusy) "Submitting..." else "Submit Order", fontWeight = FontWeight.ExtraBold)
-            }
-        },
+        confirmButton = {},
         dismissButton = {
             TextButton(
                 onClick = onDismiss,
-                modifier = Modifier.heightIn(min = 48.dp)
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("store_cancel_order_button")
             ) {
-                Text("Cancel", color = TextSecondary)
+                Text("Close", color = TextSecondary)
             }
         }
     )

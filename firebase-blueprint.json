@@ -912,6 +912,77 @@
         "updatedAt": { "type": "string", "format": "date-time", "description": "Order update server timestamp." }
       },
       "required": ["itemId", "userId", "ign", "phone", "itemTitle", "category", "price", "targetInfo", "utr", "status", "createdAt", "updatedAt"]
+    },
+    "ProGuide": {
+      "title": "ProGuide",
+      "description": "Public preview metadata for a paid Pro Headshot Sensitivity & HUD Guide pack.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Guide pack display title." },
+        "deviceCategory": { "type": "string", "enum": ["LOW_END", "MID_HIGH", "HUD_PRO", "ONE_TAP"], "description": "Device or playstyle category." },
+        "price": { "type": "integer", "description": "Pack price in INR (5-999)." },
+        "badge": { "type": "string", "description": "Optional short highlight badge (HOT, PRO, etc.)." },
+        "shortPreview": { "type": "string", "description": "Public teaser describing what is unlocked inside." },
+        "active": { "type": "boolean", "description": "Whether visible and purchasable by players." },
+        "soldCount": { "type": "integer", "description": "Cumulative approved purchases." },
+        "createdBy": { "type": "string", "description": "Admin UID who created this pack." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["title", "deviceCategory", "price", "active", "soldCount", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ProGuideSecret": {
+      "title": "ProGuideSecret",
+      "description": "Locked paid sensitivity, DPI, fire button, and HUD tips readable only by admins or buyers with a ProGuideEntitlement.",
+      "type": "object",
+      "properties": {
+        "guideId": { "type": "string", "description": "Matching ProGuide document ID." },
+        "generalSens": { "type": "integer", "description": "General sensitivity (0-200)." },
+        "redDot": { "type": "integer", "description": "Red Dot sensitivity (0-200)." },
+        "scope2x": { "type": "integer", "description": "2x Scope sensitivity (0-200)." },
+        "scope4x": { "type": "integer", "description": "4x Scope sensitivity (0-200)." },
+        "sniperScope": { "type": "integer", "description": "Sniper Scope sensitivity (0-200)." },
+        "freeLook": { "type": "integer", "description": "Free Look sensitivity (0-200)." },
+        "dpiText": { "type": "string", "description": "Recommended DPI & pointer speed." },
+        "fireButtonSize": { "type": "string", "description": "Recommended fire button size & placement." },
+        "hudType": { "type": "string", "description": "2-Finger / 3-Finger / 4-Finger HUD layout guide." },
+        "tips": { "type": "string", "description": "Headshot drag & gameplay tips." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp." }
+      },
+      "required": ["guideId", "generalSens", "redDot", "scope2x", "scope4x", "sniperScope", "freeLook", "dpiText", "fireButtonSize", "hudType", "tips", "updatedAt"]
+    },
+    "ProGuideOrder": {
+      "title": "ProGuideOrder",
+      "description": "Direct 1-tap auto UPI order for unlocking a Pro Sensitivity & HUD Guide.",
+      "type": "object",
+      "properties": {
+        "guideId": { "type": "string", "description": "Target ProGuide document ID." },
+        "userId": { "type": "string", "description": "Buyer Firebase Auth UID." },
+        "ign": { "type": "string", "description": "Buyer IGN." },
+        "phone": { "type": "string", "description": "Buyer 10-digit phone number." },
+        "guideTitle": { "type": "string", "description": "Snapshot of ProGuide title." },
+        "deviceCategory": { "type": "string", "enum": ["LOW_END", "MID_HIGH", "HUD_PRO", "ONE_TAP"], "description": "Snapshot of ProGuide deviceCategory." },
+        "price": { "type": "integer", "description": "Snapshot of ProGuide INR price." },
+        "utr": { "type": "string", "description": "Auto-captured or generated UPI reference ID." },
+        "status": { "type": "string", "enum": ["Pending", "Approved", "Rejected"], "description": "Approval status." },
+        "adminNote": { "type": "string", "description": "Optional admin note or rejection reason." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Order creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Order update timestamp." }
+      },
+      "required": ["guideId", "userId", "ign", "phone", "guideTitle", "deviceCategory", "price", "utr", "status", "createdAt", "updatedAt"]
+    },
+    "ProGuideEntitlement": {
+      "title": "ProGuideEntitlement",
+      "description": "Immutable unlock receipt keyed by {userId}_{guideId} granting read access to /proGuideSecrets/{guideId}.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Unlocked buyer Firebase Auth UID." },
+        "guideId": { "type": "string", "description": "Unlocked ProGuide document ID." },
+        "orderId": { "type": "string", "description": "Approved ProGuideOrder document ID." },
+        "pricePaid": { "type": "integer", "description": "Amount paid in INR." },
+        "unlockedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when unlocked." }
+      },
+      "required": ["userId", "guideId", "orderId", "pricePaid", "unlockedAt"]
     }
   },
   "firestore": {
@@ -1002,6 +1073,22 @@
     "/storeOrders/{orderId}": {
       "schema": { "$ref": "#/entities/StoreOrder" },
       "description": "Direct UPI store orders submitted by players and fulfilled by admin."
+    },
+    "/proGuides/{guideId}": {
+      "schema": { "$ref": "#/entities/ProGuide" },
+      "description": "Public preview cards for paid Pro Headshot Sensitivity & HUD Guides."
+    },
+    "/proGuideSecrets/{guideId}": {
+      "schema": { "$ref": "#/entities/ProGuideSecret" },
+      "description": "Protected sensitivity, DPI, and HUD guide content unlocked via ProGuideEntitlement."
+    },
+    "/proGuideOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/ProGuideOrder" },
+      "description": "Direct 1-tap auto UPI orders for unlocking Pro Guides."
+    },
+    "/proGuideEntitlements/{entitlementId}": {
+      "schema": { "$ref": "#/entities/ProGuideEntitlement" },
+      "description": "Admin-issued immutable unlock receipts keyed by {userId}_{guideId}."
     }
   }
 }

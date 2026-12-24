@@ -15,6 +15,10 @@ import com.example.data.model.BooyahPassClaim
 import com.example.data.model.DailyBonusState
 import com.example.data.model.DepositRequest
 import com.example.data.model.MatchRegistration
+import com.example.data.model.ProGuide
+import com.example.data.model.ProGuideEntitlement
+import com.example.data.model.ProGuideOrder
+import com.example.data.model.ProGuideSecret
 import com.example.data.model.ReferralMilestoneClaim
 import com.example.data.model.ReferralRecord
 import com.example.data.model.StoreItem
@@ -141,6 +145,21 @@ class PlayerViewModel(
     val myStoreOrdersState: StateFlow<UiState<List<StoreOrder>>> = repository.observeMyStoreOrders(currentUserId)
         .toUiState("store orders")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
+
+    val activeProGuidesState: StateFlow<UiState<List<ProGuide>>> = repository.observeActiveProGuides(currentUserId)
+        .toUiState("pro guides")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
+
+    val myProGuideOrdersState: StateFlow<UiState<List<ProGuideOrder>>> = repository.observeMyProGuideOrders(currentUserId)
+        .toUiState("pro guide orders")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
+
+    val myProGuideEntitlementsState: StateFlow<UiState<List<ProGuideEntitlement>>> = repository.observeMyProGuideEntitlements(currentUserId)
+        .toUiState("unlocked guides")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
+
+    private val _unlockedGuideSecrets = MutableStateFlow<Map<String, ProGuideSecret>>(emptyMap())
+    val unlockedGuideSecretsState: StateFlow<Map<String, ProGuideSecret>> = _unlockedGuideSecrets
 
     private var referralCodeEnsured = false
     private var installHeartbeatRecorded = false
@@ -539,6 +558,52 @@ class PlayerViewModel(
             } finally {
                 _isBusy.value = false
             }
+        }
+    }
+
+    fun submitProGuideOrder(
+        guide: ProGuide,
+        profile: UserProfile,
+        utr: String,
+        onSuccess: () -> Unit = {}
+    ) {
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val result = repository.submitProGuideOrderAtomic(guide, profile, utr)
+                result.fold(
+                    onSuccess = {
+                        _events.tryEmit("🎯 Unlock request sent! Admin will verify UPI & unlock your Pro Guide.")
+                        onSuccess()
+                    },
+                    onFailure = { err ->
+                        _events.tryEmit(err.localizedMessage ?: "Could not submit unlock request.")
+                    }
+                )
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun loadProGuideSecret(guideId: String, onLoaded: (ProGuideSecret) -> Unit = {}) {
+        val cached = _unlockedGuideSecrets.value[guideId]
+        if (cached != null) {
+            onLoaded(cached)
+            return
+        }
+        viewModelScope.launch {
+            val res = repository.fetchProGuideSecret(guideId)
+            res.fold(
+                onSuccess = { secret ->
+                    _unlockedGuideSecrets.value = _unlockedGuideSecrets.value + (guideId to secret)
+                    onLoaded(secret)
+                },
+                onFailure = { err ->
+                    _events.tryEmit(err.localizedMessage ?: "Unlock this pack to view secret settings.")
+                }
+            )
         }
     }
 

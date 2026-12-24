@@ -852,3 +852,159 @@ val DEFAULT_STARTER_STORE_ITEMS: List<StarterStorePack> = listOf(
     StarterStorePack("starter_gp_100", "₹100 Redeem Code", "REDEEM_CODE", "Google Play", 104L, "FAST", "Code sent in My Orders"),
     StarterStorePack("starter_bgmi_60", "60 UC Pack", "UC", "BGMI", 82L, "NEW", "Direct BGMI ID Top-Up")
 )
+
+data class ProGuide(
+    val id: String = "",
+    val title: String = "",
+    val deviceCategory: String = "LOW_END",
+    val price: Long = 19L,
+    val badge: String = "",
+    val shortPreview: String = "",
+    val active: Boolean = true,
+    val soldCount: Long = 0L,
+    val createdBy: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+data class ProGuideSecret(
+    val guideId: String = "",
+    val generalSens: Long = 195L,
+    val redDot: Long = 185L,
+    val scope2x: Long = 170L,
+    val scope4x: Long = 155L,
+    val sniperScope: Long = 90L,
+    val freeLook: Long = 120L,
+    val dpiText: String = "",
+    val fireButtonSize: String = "",
+    val hudType: String = "",
+    val tips: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+data class ProGuideOrder(
+    val id: String = "",
+    val guideId: String = "",
+    val userId: String = "",
+    val ign: String = "",
+    val phone: String = "",
+    val guideTitle: String = "",
+    val deviceCategory: String = "LOW_END",
+    val price: Long = 0L,
+    val utr: String = "",
+    val status: String = "Pending",
+    val adminNote: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+data class ProGuideEntitlement(
+    val id: String = "",
+    val userId: String = "",
+    val guideId: String = "",
+    val orderId: String = "",
+    val pricePaid: Long = 0L,
+    @ServerTimestamp val unlockedAt: Timestamp? = null
+)
+
+val PRO_GUIDE_CATEGORIES: List<Pair<String, String>> = listOf(
+    "LOW_END" to "2–4GB RAM",
+    "MID_HIGH" to "6–12GB / 90FPS",
+    "HUD_PRO" to "Pro HUD",
+    "ONE_TAP" to "One-Tap"
+)
+
+data class StarterProGuide(
+    val id: String,
+    val title: String,
+    val deviceCategory: String,
+    val price: Long,
+    val badge: String,
+    val shortPreview: String,
+    val generalSens: Long,
+    val redDot: Long,
+    val scope2x: Long,
+    val scope4x: Long,
+    val sniperScope: Long,
+    val freeLook: Long,
+    val dpiText: String,
+    val fireButtonSize: String,
+    val hudType: String,
+    val tips: String
+)
+
+val DEFAULT_STARTER_PRO_GUIDES: List<StarterProGuide> = listOf(
+    StarterProGuide(
+        id = "starter_sens_low_end",
+        title = "2GB–4GB RAM Headshot Pack",
+        deviceCategory = "LOW_END",
+        price = 19L,
+        badge = "HOT",
+        shortPreview = "Zero-lag DPI + smooth drag sensitivity tuned for budget phones.",
+        generalSens = 198L,
+        redDot = 190L,
+        scope2x = 178L,
+        scope4x = 165L,
+        sniperScope = 92L,
+        freeLook = 135L,
+        dpiText = "550 DPI (Safe Max: 600) • Pointer Speed: 100%",
+        fireButtonSize = "44% size • Placed 15% above bottom bezel",
+        hudType = "2-Finger Fast Drag (Compact Right Thumb)",
+        tips = "1) Keep Graphics on Smooth + High FPS.\n2) Clear background apps before ranked/custom rooms.\n3) Use short J-curve drag for M1887 & straight upward flick for MP40.\n4) Enable Game Turbo touch response ON."
+    ),
+    StarterProGuide(
+        id = "starter_sens_mid_6gb",
+        title = "6GB–12GB / 90FPS Pro Pack",
+        deviceCategory = "MID_HIGH",
+        price = 25L,
+        badge = "POPULAR",
+        shortPreview = "High-refresh 90/120Hz esports sensitivity & micro-aim DPI setup.",
+        generalSens = 186L,
+        redDot = 172L,
+        scope2x = 158L,
+        scope4x = 142L,
+        sniperScope = 82L,
+        freeLook = 128L,
+        dpiText = "480–520 DPI (Or Default if 120Hz) • Touch Sampling: High",
+        fireButtonSize = "41% size • Lower center-right sweet spot",
+        hudType = "3-Finger Claw (Left Index Jump/Scope, Right Thumb Drag)",
+        tips = "1) Lower General slightly on 90/120Hz to stop aim flying over the head.\n2) Keep enemy chest level at mid-range before snapping up.\n3) Pair finger sleeves for consistent friction on humid days.\n4) Practice 10 mins daily on Training Grounds moving dummy."
+    ),
+    StarterProGuide(
+        id = "starter_sens_hud_pro",
+        title = "3-Finger & 4-Finger HUD Pack",
+        deviceCategory = "HUD_PRO",
+        price = 29L,
+        badge = "BEST",
+        shortPreview = "Tournament-ready button map for instant gloo wall, crouch & switch.",
+        generalSens = 192L,
+        redDot = 180L,
+        scope2x = 166L,
+        scope4x = 150L,
+        sniperScope = 88L,
+        freeLook = 140L,
+        dpiText = "520 DPI • Left Fire Button: Always ON (for sit-up gloo)",
+        fireButtonSize = "42% Right Fire • 58% Left Gloo Wall Button",
+        hudType = "3-Finger / 4-Finger Sit-Up Gloo Wall Layout",
+        tips = "1) Top-Left Index: Gloo Wall + Crouch + Jump.\n2) Top-Right Index: Weapon Switch + Scope.\n3) Set button transparency to 25% so visibility stays wide.\n4) Play 5 Clash Squad matches to lock muscle memory before paid rooms."
+    ),
+    StarterProGuide(
+        id = "starter_sens_one_tap",
+        title = "One-Tap Desert Eagle & M1887",
+        deviceCategory = "ONE_TAP",
+        price = 35L,
+        badge = "PRO",
+        shortPreview = "Exact white-aim placement, rotation drag timing & close-range flicks.",
+        generalSens = 200L,
+        redDot = 188L,
+        scope2x = 175L,
+        scope4x = 160L,
+        sniperScope = 95L,
+        freeLook = 145L,
+        dpiText = "600 DPI (Only 4GB+ RAM) • Disable accidental screen zoom",
+        fireButtonSize = "39% size • Lower bottom-right for maximum drag travel",
+        hudType = "2-Finger / 3-Finger One-Tap Custom Room HUD",
+        tips = "1) Aim placement: White dot slightly below enemy chest or right side of shoulder.\n2) Rotation Drag: Pull fire button down-right then whip straight up in one fluid motion.\n3) Weapon Switch immediately after shot to break recoil delay.\n4) Match drag speed to distance — faster close range, softer long range."
+    )
+)
+

@@ -133,12 +133,16 @@ fun PlayerHomeArenaSection(
     myPassClaims: List<BooyahPassClaim> = emptyList(),
     storeItemsCount: Int = 0,
     pendingStoreOrdersCount: Int = 0,
+    proGuidesCount: Int = 0,
+    unlockedGuidesCount: Int = 0,
+    pendingGuideOrdersCount: Int = 0,
     isBusy: Boolean = false,
     onOpenArenaFilter: (ArenaFilterSelection) -> Unit,
     onInspectMatch: (TournamentMatch) -> Unit = {},
     onClaimMilestone: (Long) -> Unit = {},
     onOpenEarnHub: () -> Unit = {},
     onOpenStore: () -> Unit = {},
+    onOpenProGuides: () -> Unit = {},
     onOpenWallet: () -> Unit,
     onOpenRefer: () -> Unit,
     onOpenProfile: () -> Unit,
@@ -551,6 +555,12 @@ fun PlayerHomeArenaSection(
                     itemCount = storeItemsCount,
                     pendingOrdersCount = pendingStoreOrdersCount,
                     onOpenStore = onOpenStore
+                )
+                ProGuidesPromoBannerCard(
+                    guideCount = proGuidesCount,
+                    unlockedCount = unlockedGuidesCount,
+                    pendingCount = pendingGuideOrdersCount,
+                    onOpenGuides = onOpenProGuides
                 )
             }
         }

@@ -112,6 +112,8 @@ import com.example.data.model.LEGACY_GITHUB_PAGES_URL
 import com.example.data.model.LEGACY_VERCEL_URL
 import com.example.data.model.MatchRegistration
 import com.example.data.model.OwnerPayout
+import com.example.data.model.ProGuide
+import com.example.data.model.ProGuideOrder
 import com.example.data.model.ReferPassPurchase
 import com.example.data.model.StoreItem
 import com.example.data.model.StoreOrder
@@ -165,6 +167,8 @@ fun AdminDashboardScreen(
     allReferPassesState: UiState<List<ReferPassPurchase>> = UiState.Success(emptyList()),
     storeItemsState: UiState<List<StoreItem>> = UiState.Success(emptyList()),
     storeOrdersState: UiState<List<StoreOrder>> = UiState.Success(emptyList()),
+    proGuidesState: UiState<List<ProGuide>> = UiState.Success(emptyList()),
+    proGuideOrdersState: UiState<List<ProGuideOrder>> = UiState.Success(emptyList()),
     isBusy: Boolean,
     openDepositsTrigger: Int = 0,
     autoSchedule: AutoMatchSchedule = AutoMatchSchedule(),
@@ -193,6 +197,15 @@ fun AdminDashboardScreen(
     onDeleteStoreItem: (String) -> Unit = {},
     onFulfillStoreOrder: (StoreOrder, String, String, () -> Unit) -> Unit = { _, _, _, _ -> },
     onRejectStoreOrder: (String, String) -> Unit = { _, _ -> },
+    onSeedStarterProGuides: () -> Unit = {},
+    onCreateProGuide: (
+        String, String, String, String, String, String, String, String, String, String, String,
+        String, String, String, String, () -> Unit
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+    onToggleProGuide: (ProGuide) -> Unit = {},
+    onDeleteProGuide: (String) -> Unit = {},
+    onApproveProGuideOrder: (ProGuideOrder) -> Unit = {},
+    onRejectProGuideOrder: (String, String) -> Unit = { _, _ -> },
     onWithdrawOwnerProfit: (amountText: String, upiId: String, note: String, availableProfit: Long, onSuccess: () -> Unit) -> Unit,
     onPayMatchReward: (
         matchId: String,
@@ -298,6 +311,8 @@ fun AdminDashboardScreen(
                         allReferPassesState = allReferPassesState,
                         storeItemsState = storeItemsState,
                         storeOrdersState = storeOrdersState,
+                        proGuidesState = proGuidesState,
+                        proGuideOrdersState = proGuideOrdersState,
                         isBusy = isBusy,
                         autoSchedule = autoSchedule,
                         onRefreshApkDownloads = onRefreshApkDownloads,
@@ -324,6 +339,12 @@ fun AdminDashboardScreen(
                         onDeleteStoreItem = onDeleteStoreItem,
                         onFulfillStoreOrder = onFulfillStoreOrder,
                         onRejectStoreOrder = onRejectStoreOrder,
+                        onSeedStarterProGuides = onSeedStarterProGuides,
+                        onCreateProGuide = onCreateProGuide,
+                        onToggleProGuide = onToggleProGuide,
+                        onDeleteProGuide = onDeleteProGuide,
+                        onApproveProGuideOrder = onApproveProGuideOrder,
+                        onRejectProGuideOrder = onRejectProGuideOrder,
                         onOpenProfitWithdraw = { showProfitWithdrawDialog = true },
                         onRequestPayPlayer = { match, reg -> rewardTarget = match to reg },
                         modifier = Modifier.widthIn(max = 860.dp)
@@ -393,6 +414,8 @@ fun AdminDashboardScreen(
                     allReferPassesState = allReferPassesState,
                     storeItemsState = storeItemsState,
                     storeOrdersState = storeOrdersState,
+                    proGuidesState = proGuidesState,
+                    proGuideOrdersState = proGuideOrdersState,
                     isBusy = isBusy,
                     autoSchedule = autoSchedule,
                     onRefreshApkDownloads = onRefreshApkDownloads,
@@ -419,6 +442,12 @@ fun AdminDashboardScreen(
                     onDeleteStoreItem = onDeleteStoreItem,
                     onFulfillStoreOrder = onFulfillStoreOrder,
                     onRejectStoreOrder = onRejectStoreOrder,
+                    onSeedStarterProGuides = onSeedStarterProGuides,
+                    onCreateProGuide = onCreateProGuide,
+                    onToggleProGuide = onToggleProGuide,
+                    onDeleteProGuide = onDeleteProGuide,
+                    onApproveProGuideOrder = onApproveProGuideOrder,
+                    onRejectProGuideOrder = onRejectProGuideOrder,
                     onOpenProfitWithdraw = { showProfitWithdrawDialog = true },
                     onRequestPayPlayer = { match, reg -> rewardTarget = match to reg },
                     modifier = Modifier.padding(innerPadding)
@@ -605,6 +634,8 @@ private fun AdminTabBody(
     allReferPassesState: UiState<List<ReferPassPurchase>>,
     storeItemsState: UiState<List<StoreItem>>,
     storeOrdersState: UiState<List<StoreOrder>>,
+    proGuidesState: UiState<List<ProGuide>>,
+    proGuideOrdersState: UiState<List<ProGuideOrder>>,
     isBusy: Boolean,
     autoSchedule: AutoMatchSchedule,
     onRefreshApkDownloads: () -> Unit,
@@ -631,6 +662,15 @@ private fun AdminTabBody(
     onDeleteStoreItem: (String) -> Unit,
     onFulfillStoreOrder: (StoreOrder, String, String, () -> Unit) -> Unit,
     onRejectStoreOrder: (String, String) -> Unit,
+    onSeedStarterProGuides: () -> Unit,
+    onCreateProGuide: (
+        String, String, String, String, String, String, String, String, String, String, String,
+        String, String, String, String, () -> Unit
+    ) -> Unit,
+    onToggleProGuide: (ProGuide) -> Unit,
+    onDeleteProGuide: (String) -> Unit,
+    onApproveProGuideOrder: (ProGuideOrder) -> Unit,
+    onRejectProGuideOrder: (String, String) -> Unit,
     onOpenProfitWithdraw: () -> Unit,
     onRequestPayPlayer: (TournamentMatch, MatchRegistration) -> Unit,
     modifier: Modifier = Modifier
@@ -807,6 +847,15 @@ private fun AdminTabBody(
                         onRejectOrder = onRejectStoreOrder
                     )
                 }
+                item {
+                    val guideOrders = (proGuideOrdersState as? UiState.Success)?.data.orEmpty()
+                    AdminProGuideOrdersCard(
+                        orders = guideOrders,
+                        isBusy = isBusy,
+                        onApproveOrder = onApproveProGuideOrder,
+                        onRejectOrder = onRejectProGuideOrder
+                    )
+                }
                 when (depositsState) {
                     is UiState.Loading -> item { CircularProgressIndicator(color = BlazeOrange) }
                     is UiState.Error -> item { ErrorBannerCard(depositsState.message) }
@@ -932,6 +981,17 @@ private fun AdminTabBody(
                         onCreateItem = onCreateStoreItem,
                         onToggleItemActive = onToggleStoreItem,
                         onDeleteItem = onDeleteStoreItem
+                    )
+                }
+                item {
+                    val guides = (proGuidesState as? UiState.Success)?.data.orEmpty()
+                    AdminProGuidesManageCard(
+                        guides = guides,
+                        isBusy = isBusy,
+                        onSeedStarterGuides = onSeedStarterProGuides,
+                        onCreateGuide = onCreateProGuide,
+                        onToggleActive = onToggleProGuide,
+                        onDeleteGuide = onDeleteProGuide
                     )
                 }
                 item {

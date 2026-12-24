@@ -15,6 +15,8 @@ import com.example.data.model.DepositRequest
 import com.example.data.model.MatchRegistration
 import com.example.data.model.MatchStatus
 import com.example.data.model.OwnerPayout
+import com.example.data.model.ProGuide
+import com.example.data.model.ProGuideOrder
 import com.example.data.model.ReferPassPurchase
 import com.example.data.model.StoreItem
 import com.example.data.model.StoreOrder
@@ -202,6 +204,14 @@ class AdminViewModel(
 
     val allStoreOrdersState: StateFlow<UiState<List<StoreOrder>>> = repository.observeAllStoreOrders(currentUserId)
         .toUiState("store orders")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
+
+    val allProGuidesState: StateFlow<UiState<List<ProGuide>>> = repository.observeAllProGuides(currentUserId)
+        .toUiState("pro guides")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
+
+    val allProGuideOrdersState: StateFlow<UiState<List<ProGuideOrder>>> = repository.observeAllProGuideOrders(currentUserId)
+        .toUiState("pro guide orders")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
 
     fun createMatch(
@@ -726,6 +736,96 @@ class AdminViewModel(
     fun rejectStoreOrder(orderId: String, reason: String) {
         runAction("Order rejected.") {
             repository.rejectStoreOrder(orderId, reason.ifBlank { "UPI payment not verified" })
+        }
+    }
+
+    fun seedStarterProGuides() {
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val res = repository.seedStarterProGuides()
+                res.fold(
+                    onSuccess = { count ->
+                        val msg = if (count > 0) "$count Pro Sensitivity & HUD Guides added!" else "Starter Pro Guides are already added."
+                        _events.tryEmit(msg)
+                    },
+                    onFailure = { err -> _events.tryEmit(err.localizedMessage ?: "Failed to add Pro Guides.") }
+                )
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun createProGuide(
+        title: String,
+        deviceCategory: String,
+        priceText: String,
+        badge: String,
+        shortPreview: String,
+        generalText: String,
+        redDotText: String,
+        scope2xText: String,
+        scope4xText: String,
+        sniperText: String,
+        freeLookText: String,
+        dpiText: String,
+        fireButtonSize: String,
+        hudType: String,
+        tips: String,
+        onSuccess: () -> Unit
+    ) {
+        val price = priceText.trim().toLongOrNull()
+        if (price == null || price !in 5L..999L) {
+            _events.tryEmit("Enter a valid guide price between ₹5 and ₹999.")
+            return
+        }
+        runAction("Pro Guide added!") {
+            repository.createProGuideWithSecret(
+                title = title,
+                deviceCategory = deviceCategory,
+                price = price,
+                badge = badge,
+                shortPreview = shortPreview,
+                generalSens = generalText.trim().toLongOrNull() ?: 195L,
+                redDot = redDotText.trim().toLongOrNull() ?: 185L,
+                scope2x = scope2xText.trim().toLongOrNull() ?: 170L,
+                scope4x = scope4xText.trim().toLongOrNull() ?: 155L,
+                sniperScope = sniperText.trim().toLongOrNull() ?: 90L,
+                freeLook = freeLookText.trim().toLongOrNull() ?: 125L,
+                dpiText = dpiText,
+                fireButtonSize = fireButtonSize,
+                hudType = hudType,
+                tips = tips
+            ).also {
+                if (it.isSuccess) onSuccess()
+            }
+        }
+    }
+
+    fun toggleProGuideActive(guide: ProGuide) {
+        runAction(if (guide.active) "Guide paused." else "Guide live!") {
+            repository.toggleProGuideActive(guide.id, !guide.active)
+        }
+    }
+
+    fun deleteProGuide(guideId: String) {
+        runAction("Guide deleted.") { repository.deleteProGuide(guideId) }
+    }
+
+    fun approveProGuideOrder(order: ProGuideOrder, note: String = "") {
+        runAction("Guide unlocked for ${order.ign}!") {
+            repository.approveProGuideOrderAtomic(
+                order = order,
+                adminNote = note.ifBlank { "Unlocked! Open Pro Sensitivity Guides to copy settings." }
+            )
+        }
+    }
+
+    fun rejectProGuideOrder(orderId: String, reason: String) {
+        runAction("Guide order rejected.") {
+            repository.rejectProGuideOrder(orderId, reason.ifBlank { "UPI payment not verified" })
         }
     }
 

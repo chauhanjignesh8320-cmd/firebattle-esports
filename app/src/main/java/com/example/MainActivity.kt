@@ -302,12 +302,17 @@ private fun AuthenticatedArenaShell(
     val myPassClaimsState by playerViewModel.myPassClaimsState.collectAsStateWithLifecycle()
     val activeStoreItemsState by playerViewModel.activeStoreItemsState.collectAsStateWithLifecycle()
     val myStoreOrdersState by playerViewModel.myStoreOrdersState.collectAsStateWithLifecycle()
+    val activeProGuidesState by playerViewModel.activeProGuidesState.collectAsStateWithLifecycle()
+    val myProGuideOrdersState by playerViewModel.myProGuideOrdersState.collectAsStateWithLifecycle()
+    val myProGuideEntitlementsState by playerViewModel.myProGuideEntitlementsState.collectAsStateWithLifecycle()
+    val loadedGuideSecrets by playerViewModel.unlockedGuideSecretsState.collectAsStateWithLifecycle()
     val playerBusy by playerViewModel.isBusy.collectAsStateWithLifecycle()
 
     var currentMode by rememberSaveable { mutableStateOf(AppMode.PLAYER) }
     var selectedPlayerTab by rememberSaveable { mutableStateOf(PlayerTab.TOURNAMENTS) }
     var showEarnArena by rememberSaveable { mutableStateOf(false) }
     var showStoreScreen by rememberSaveable { mutableStateOf(false) }
+    var showProGuidesScreen by rememberSaveable { mutableStateOf(false) }
     var alertsDialogTrigger by rememberSaveable { mutableStateOf(0) }
     var adminDepositsTabTrigger by rememberSaveable { mutableIntStateOf(0) }
     var askedNotificationPermission by rememberSaveable { mutableStateOf(false) }
@@ -457,6 +462,7 @@ private fun AuthenticatedArenaShell(
             currentMode = AppMode.PLAYER
             showEarnArena = false
             showStoreScreen = false
+            showProGuidesScreen = false
             selectedPlayerTab = PlayerTab.TOURNAMENTS
             alertsDialogTrigger += 1
             onConsumeOpenRoomAlerts()
@@ -475,6 +481,7 @@ private fun AuthenticatedArenaShell(
             prefs.edit().remove("pending_phonepe_order_id").apply()
             showEarnArena = false
             showStoreScreen = false
+            showProGuidesScreen = false
             selectedPlayerTab = PlayerTab.WALLET
             currentMode = AppMode.PLAYER
             playerViewModel.verifyPhonePeOrder(phonePeReturnOrderId)
@@ -496,6 +503,7 @@ private fun AuthenticatedArenaShell(
             currentMode = AppMode.PLAYER
             showEarnArena = false
             showStoreScreen = false
+            showProGuidesScreen = false
             selectedPlayerTab = PlayerTab.REFER
             when {
                 prof.referralCode.equals(initialReferralCode, ignoreCase = true) -> {
@@ -623,7 +631,7 @@ private fun AuthenticatedArenaShell(
                     snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                     topBar = {
                         val hideTopBar = currentMode == AppMode.PLAYER &&
-                            (selectedPlayerTab == PlayerTab.WALLET || showEarnArena || showStoreScreen)
+                            (selectedPlayerTab == PlayerTab.WALLET || showEarnArena || showStoreScreen || showProGuidesScreen)
                         if (!hideTopBar) {
                             FirebattleTopBar(
                                 currentMode = currentMode,
@@ -681,6 +689,8 @@ private fun AuthenticatedArenaShell(
                             val allReferPasses by adminViewModel.allReferPassesState.collectAsStateWithLifecycle()
                             val allStoreItems by adminViewModel.allStoreItemsState.collectAsStateWithLifecycle()
                             val allStoreOrders by adminViewModel.allStoreOrdersState.collectAsStateWithLifecycle()
+                            val allProGuides by adminViewModel.allProGuidesState.collectAsStateWithLifecycle()
+                            val allProGuideOrders by adminViewModel.allProGuideOrdersState.collectAsStateWithLifecycle()
                             val adminBusy by adminViewModel.isBusy.collectAsStateWithLifecycle()
 
                             var savedAutoSchedule by remember {
@@ -705,6 +715,8 @@ private fun AuthenticatedArenaShell(
                                 allReferPassesState = allReferPasses,
                                 storeItemsState = allStoreItems,
                                 storeOrdersState = allStoreOrders,
+                                proGuidesState = allProGuides,
+                                proGuideOrdersState = allProGuideOrders,
                                 isBusy = adminBusy,
                                 openDepositsTrigger = adminDepositsTabTrigger,
                                 autoSchedule = savedAutoSchedule,
@@ -802,6 +814,26 @@ private fun AuthenticatedArenaShell(
                                 onRejectStoreOrder = { orderId, reason ->
                                     adminViewModel.rejectStoreOrder(orderId, reason)
                                 },
+                                onSeedStarterProGuides = {
+                                    adminViewModel.seedStarterProGuides()
+                                },
+                                onCreateProGuide = { title, cat, price, badge, preview, gen, redDot, s2x, s4x, sniper, freeLook, dpi, fireBtn, hud, tips, onSuccess ->
+                                    adminViewModel.createProGuide(
+                                        title, cat, price, badge, preview, gen, redDot, s2x, s4x, sniper, freeLook, dpi, fireBtn, hud, tips, onSuccess
+                                    )
+                                },
+                                onToggleProGuide = { guide ->
+                                    adminViewModel.toggleProGuideActive(guide)
+                                },
+                                onDeleteProGuide = { guideId ->
+                                    adminViewModel.deleteProGuide(guideId)
+                                },
+                                onApproveProGuideOrder = { order ->
+                                    adminViewModel.approveProGuideOrder(order)
+                                },
+                                onRejectProGuideOrder = { orderId, reason ->
+                                    adminViewModel.rejectProGuideOrder(orderId, reason)
+                                },
                                 onWithdrawOwnerProfit = { amountText, upiId, note, availableProfit, onSuccess ->
                                     adminViewModel.withdrawOwnerProfit(
                                         amountText = amountText,
@@ -848,10 +880,16 @@ private fun AuthenticatedArenaShell(
                                 myPassClaims = (myPassClaimsState as? UiState.Success)?.data.orEmpty(),
                                 storeItems = (activeStoreItemsState as? UiState.Success)?.data.orEmpty(),
                                 myStoreOrders = (myStoreOrdersState as? UiState.Success)?.data.orEmpty(),
+                                proGuides = (activeProGuidesState as? UiState.Success)?.data.orEmpty(),
+                                myProGuideOrders = (myProGuideOrdersState as? UiState.Success)?.data.orEmpty(),
+                                unlockedGuideIds = (myProGuideEntitlementsState as? UiState.Success)?.data.orEmpty().map { it.guideId }.toSet(),
+                                loadedGuideSecrets = loadedGuideSecrets,
                                 showEarnArena = showEarnArena,
                                 onSetShowEarnArena = { showEarnArena = it },
                                 showStoreScreen = showStoreScreen,
                                 onSetShowStoreScreen = { showStoreScreen = it },
+                                showProGuidesScreen = showProGuidesScreen,
+                                onSetShowProGuidesScreen = { showProGuidesScreen = it },
                                 selectedTab = selectedPlayerTab,
                                 onSelectTab = { selectedPlayerTab = it },
                                 alertsDialogTrigger = alertsDialogTrigger,
@@ -901,6 +939,12 @@ private fun AuthenticatedArenaShell(
                                 },
                                 onSubmitStoreOrder = { item, targetInfo, utr, onSuccess ->
                                     playerViewModel.submitStoreOrder(item, profile, targetInfo, utr, onSuccess)
+                                },
+                                onSubmitProGuideOrder = { guide, utr, onSuccess ->
+                                    playerViewModel.submitProGuideOrder(guide, profile, utr, onSuccess)
+                                },
+                                onLoadProGuideSecret = { guideId ->
+                                    playerViewModel.loadProGuideSecret(guideId)
                                 },
                                 onUpdateProfile = { ign, gameUid, phone, onSuccess ->
                                     playerViewModel.saveProfile(ign, gameUid, phone, isExisting = true, onSuccess = onSuccess)

@@ -4812,3 +4812,186 @@ test("Diamond & Redeem Code Store: admin pack CRUD, player active-only query, sn
   await assertSucceeds(adminDb.collection("storeItems").doc("paused_pack").delete());
 });
 
+test("Pro Headshot Guides: locked secrets denied before purchase, unlocked only after admin approval & entitlement", async () => {
+  const adminDb = adminContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@test.com", email_verified: true }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@test.com", email_verified: true }).firestore();
+
+  const t1 = pastDate(10000);
+  const t2 = pastDate(8000);
+  const t3 = pastDate(6000);
+  const t4 = pastDate(4000);
+  const t5 = pastDate(2000);
+
+  // Admin creates public preview + locked secret atomically
+  const seedBatch = adminDb.batch();
+  seedBatch.set(adminDb.collection("proGuides").doc("sens_low_end"), {
+    title: "2GB-4GB RAM Headshot Pack",
+    deviceCategory: "LOW_END",
+    price: 19,
+    badge: "HOT",
+    shortPreview: "Smooth drag sensitivity for budget phones.",
+    active: true,
+    soldCount: 0,
+    createdBy: ADMIN_UID,
+    createdAt: t1,
+    updatedAt: t1,
+  });
+  seedBatch.set(adminDb.collection("proGuideSecrets").doc("sens_low_end"), {
+    guideId: "sens_low_end",
+    generalSens: 198,
+    redDot: 190,
+    scope2x: 178,
+    scope4x: 165,
+    sniperScope: 92,
+    freeLook: 135,
+    dpiText: "550 DPI",
+    fireButtonSize: "44% size",
+    hudType: "2-Finger Fast Drag",
+    tips: "Use short J-curve drag for M1887.",
+    updatedAt: t1,
+  });
+  await assertSucceeds(seedBatch.commit());
+
+  // Unpaid players can query active previews, CANNOT list all previews, CANNOT read or list secrets
+  await assertSucceeds(aliceDb.collection("proGuides").where("active", "==", true).get());
+  await assertFails(aliceDb.collection("proGuides").get());
+  await assertFails(aliceDb.collection("proGuideSecrets").doc("sens_low_end").get());
+  await assertFails(bobDb.collection("proGuideSecrets").doc("sens_low_end").get());
+  await assertFails(aliceDb.collection("proGuideSecrets").get());
+  // Admin can read secret
+  await assertSucceeds(adminDb.collection("proGuideSecrets").doc("sens_low_end").get());
+
+  // Players CANNOT self-create entitlement or order with tampered price/status
+  await assertFails(
+    aliceDb.collection("proGuideEntitlements").doc(`${ALICE_UID}_sens_low_end`).set({
+      userId: ALICE_UID,
+      guideId: "sens_low_end",
+      orderId: "fake_ord",
+      pricePaid: 19,
+      unlockedAt: t2,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("proGuideOrders").doc("ord_bad_price").set({
+      guideId: "sens_low_end",
+      userId: ALICE_UID,
+      ign: "AliceFF",
+      phone: "9876500001",
+      guideTitle: "2GB-4GB RAM Headshot Pack",
+      deviceCategory: "LOW_END",
+      price: 5,
+      utr: "FB1234567890",
+      status: "Pending",
+      adminNote: "",
+      createdAt: t2,
+      updatedAt: t2,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("proGuideOrders").doc("ord_bad_status").set({
+      guideId: "sens_low_end",
+      userId: ALICE_UID,
+      ign: "AliceFF",
+      phone: "9876500001",
+      guideTitle: "2GB-4GB RAM Headshot Pack",
+      deviceCategory: "LOW_END",
+      price: 19,
+      utr: "FB1234567890",
+      status: "Approved",
+      adminNote: "",
+      createdAt: t2,
+      updatedAt: t2,
+    })
+  );
+
+  // Alice submits valid 1-tap auto UPI order
+  await assertSucceeds(
+    aliceDb.collection("proGuideOrders").doc("ord_guide_alice").set({
+      guideId: "sens_low_end",
+      userId: ALICE_UID,
+      ign: "AliceFF",
+      phone: "9876500001",
+      guideTitle: "2GB-4GB RAM Headshot Pack",
+      deviceCategory: "LOW_END",
+      price: 19,
+      utr: "FBX9K2L3M456",
+      status: "Pending",
+      adminNote: "",
+      createdAt: t2,
+      updatedAt: t2,
+    })
+  );
+
+  // Still locked while Pending + cross-user isolation
+  await assertFails(aliceDb.collection("proGuideSecrets").doc("sens_low_end").get());
+  await assertFails(bobDb.collection("proGuideOrders").doc("ord_guide_alice").get());
+  await assertSucceeds(aliceDb.collection("proGuideOrders").where("userId", "==", ALICE_UID).get());
+  await assertFails(aliceDb.collection("proGuideOrders").get());
+
+  // Admin approves order atomically -> creates entitlement & increments soldCount
+  const approveBatch = adminDb.batch();
+  approveBatch.update(adminDb.collection("proGuideOrders").doc("ord_guide_alice"), {
+    status: "Approved",
+    adminNote: "Unlocked!",
+    updatedAt: t3,
+  });
+  approveBatch.set(adminDb.collection("proGuideEntitlements").doc(`${ALICE_UID}_sens_low_end`), {
+    userId: ALICE_UID,
+    guideId: "sens_low_end",
+    orderId: "ord_guide_alice",
+    pricePaid: 19,
+    unlockedAt: t3,
+  });
+  approveBatch.update(adminDb.collection("proGuides").doc("sens_low_end"), {
+    soldCount: 1,
+    updatedAt: t3,
+  });
+  await assertSucceeds(approveBatch.commit());
+
+  // NOW Alice can read the secret sensitivity/HUD content & her entitlement, while Bob STILL cannot!
+  await assertSucceeds(aliceDb.collection("proGuideSecrets").doc("sens_low_end").get());
+  await assertSucceeds(aliceDb.collection("proGuideEntitlements").where("userId", "==", ALICE_UID).get());
+  await assertFails(bobDb.collection("proGuideSecrets").doc("sens_low_end").get());
+  await assertFails(bobDb.collection("proGuideEntitlements").doc(`${ALICE_UID}_sens_low_end`).get());
+
+  // Cannot mutate Approved order again
+  await assertFails(
+    adminDb.collection("proGuideOrders").doc("ord_guide_alice").update({
+      status: "Rejected",
+      adminNote: "Nope",
+      updatedAt: t4,
+    })
+  );
+
+  // Admin can reject another pending order and delete a guide + secret
+  await assertSucceeds(
+    bobDb.collection("proGuideOrders").doc("ord_guide_bob").set({
+      guideId: "sens_low_end",
+      userId: BOB_UID,
+      ign: "BobFF",
+      phone: "9876500002",
+      guideTitle: "2GB-4GB RAM Headshot Pack",
+      deviceCategory: "LOW_END",
+      price: 19,
+      utr: "FBZ8A7B6C543",
+      status: "Pending",
+      adminNote: "",
+      createdAt: t4,
+      updatedAt: t4,
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("proGuideOrders").doc("ord_guide_bob").update({
+      status: "Rejected",
+      adminNote: "UPI not received",
+      updatedAt: t5,
+    })
+  );
+  const delBatch = adminDb.batch();
+  delBatch.delete(adminDb.collection("proGuides").doc("sens_low_end"));
+  delBatch.delete(adminDb.collection("proGuideSecrets").doc("sens_low_end"));
+  await assertSucceeds(delBatch.commit());
+});
+
+

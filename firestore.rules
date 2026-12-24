@@ -236,6 +236,44 @@ service cloud.firestore {
              (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 120));
     }
 
+    function isValidProGuide(data) {
+      return data.title is string && data.title.size() >= 2 && data.title.size() <= 60 &&
+             (data.deviceCategory == 'LOW_END' || data.deviceCategory == 'MID_HIGH' || data.deviceCategory == 'HUD_PRO' || data.deviceCategory == 'ONE_TAP') &&
+             data.price is int && data.price >= 5 && data.price <= 999 &&
+             (!('badge' in data) || (data.badge is string && data.badge.size() <= 20)) &&
+             (!('shortPreview' in data) || (data.shortPreview is string && data.shortPreview.size() <= 140)) &&
+             data.active is bool &&
+             data.soldCount is int && data.soldCount >= 0 && data.soldCount <= 10000000 &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128;
+    }
+
+    function isValidProGuideSecret(data, guideId) {
+      return data.guideId == guideId &&
+             data.generalSens is int && data.generalSens >= 0 && data.generalSens <= 200 &&
+             data.redDot is int && data.redDot >= 0 && data.redDot <= 200 &&
+             data.scope2x is int && data.scope2x >= 0 && data.scope2x <= 200 &&
+             data.scope4x is int && data.scope4x >= 0 && data.scope4x <= 200 &&
+             data.sniperScope is int && data.sniperScope >= 0 && data.sniperScope <= 200 &&
+             data.freeLook is int && data.freeLook >= 0 && data.freeLook <= 200 &&
+             data.dpiText is string && data.dpiText.size() >= 1 && data.dpiText.size() <= 120 &&
+             data.fireButtonSize is string && data.fireButtonSize.size() >= 1 && data.fireButtonSize.size() <= 120 &&
+             data.hudType is string && data.hudType.size() >= 1 && data.hudType.size() <= 120 &&
+             data.tips is string && data.tips.size() >= 2 && data.tips.size() <= 1200;
+    }
+
+    function isValidProGuideOrder(data) {
+      return data.guideId is string && isValidId(data.guideId) &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.ign is string && data.ign.size() >= 2 && data.ign.size() <= 30 &&
+             data.phone is string && data.phone.matches('^[0-9]{10}$') &&
+             data.guideTitle is string && data.guideTitle.size() >= 2 && data.guideTitle.size() <= 60 &&
+             (data.deviceCategory == 'LOW_END' || data.deviceCategory == 'MID_HIGH' || data.deviceCategory == 'HUD_PRO' || data.deviceCategory == 'ONE_TAP') &&
+             data.price is int && data.price >= 5 && data.price <= 999 &&
+             data.utr is string && data.utr.size() >= 10 && data.utr.size() <= 24 && data.utr.matches('^[A-Za-z0-9]+$') &&
+             (data.status == 'Pending' || data.status == 'Approved' || data.status == 'Rejected') &&
+             (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 120));
+    }
+
     function isValidLudoTokens(tokens) {
       return tokens is list &&
              tokens.size() == 4 &&
@@ -1492,6 +1530,108 @@ service cloud.firestore {
                        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'deliveryCode', 'adminNote', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    match /proGuides/{guideId} {
+      allow get: if isSignedIn() && isValidId(guideId);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.active == true);
+      allow create: if isAdmin() &&
+                       isValidId(guideId) &&
+                       incoming().createdBy == request.auth.uid &&
+                       incoming().soldCount == 0 &&
+                       incoming().keys().hasAll(['title', 'deviceCategory', 'price', 'active', 'soldCount', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['title', 'deviceCategory', 'price', 'badge', 'shortPreview', 'active', 'soldCount', 'createdBy', 'createdAt', 'updatedAt']) &&
+                       isValidProGuide(incoming()) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow update: if isAdmin() &&
+                       isValidId(guideId) &&
+                       isValidProGuide(incoming()) &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'deviceCategory', 'price', 'badge', 'shortPreview', 'active', 'soldCount', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(guideId);
+    }
+
+    match /proGuideSecrets/{guideId} {
+      allow get: if isSignedIn() && isValidId(guideId) && (
+                    isAdmin() ||
+                    exists(/databases/$(database)/documents/proGuideEntitlements/$(request.auth.uid + '_' + guideId))
+                  );
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+                       isValidId(guideId) &&
+                       incoming().keys().hasAll(['guideId', 'generalSens', 'redDot', 'scope2x', 'scope4x', 'sniperScope', 'freeLook', 'dpiText', 'fireButtonSize', 'hudType', 'tips', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['guideId', 'generalSens', 'redDot', 'scope2x', 'scope4x', 'sniperScope', 'freeLook', 'dpiText', 'fireButtonSize', 'hudType', 'tips', 'updatedAt']) &&
+                       isValidProGuideSecret(incoming(), guideId) &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow update: if isAdmin() &&
+                       isValidId(guideId) &&
+                       isValidProGuideSecret(incoming(), guideId) &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['generalSens', 'redDot', 'scope2x', 'scope4x', 'sniperScope', 'freeLook', 'dpiText', 'fireButtonSize', 'hudType', 'tips', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(guideId);
+    }
+
+    match /proGuideOrders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) && (
+                    isAdmin() ||
+                    (resource != null && resource.data.userId == request.auth.uid)
+                  );
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(orderId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'Pending' &&
+                       incoming().get('adminNote', '') == '' &&
+                       incoming().keys().hasAll(['guideId', 'userId', 'ign', 'phone', 'guideTitle', 'deviceCategory', 'price', 'utr', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['guideId', 'userId', 'ign', 'phone', 'guideTitle', 'deviceCategory', 'price', 'utr', 'status', 'adminNote', 'createdAt', 'updatedAt']) &&
+                       isValidProGuideOrder(incoming()) &&
+                       exists(/databases/$(database)/documents/proGuides/$(incoming().guideId)) &&
+                       get(/databases/$(database)/documents/proGuides/$(incoming().guideId)).data.active == true &&
+                       incoming().guideTitle == get(/databases/$(database)/documents/proGuides/$(incoming().guideId)).data.title &&
+                       incoming().deviceCategory == get(/databases/$(database)/documents/proGuides/$(incoming().guideId)).data.deviceCategory &&
+                       incoming().price == get(/databases/$(database)/documents/proGuides/$(incoming().guideId)).data.price &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+      allow update: if isAdmin() &&
+                       isValidId(orderId) &&
+                       isValidProGuideOrder(incoming()) &&
+                       existing().status == 'Pending' &&
+                       (incoming().status == 'Approved' || incoming().status == 'Rejected') &&
+                       incoming().guideId == existing().guideId &&
+                       incoming().userId == existing().userId &&
+                       incoming().ign == existing().ign &&
+                       incoming().phone == existing().phone &&
+                       incoming().guideTitle == existing().guideTitle &&
+                       incoming().deviceCategory == existing().deviceCategory &&
+                       incoming().price == existing().price &&
+                       incoming().utr == existing().utr &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    match /proGuideEntitlements/{entitlementId} {
+      allow get: if isSignedIn() && isValidId(entitlementId) && (
+                    isAdmin() ||
+                    (resource == null && entitlementId.matches('^' + request.auth.uid + '_[A-Za-z0-9_-]+$')) ||
+                    (resource != null && resource.data.userId == request.auth.uid)
+                  );
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isAdmin() &&
+                       isValidId(entitlementId) &&
+                       incoming().userId is string && incoming().userId.size() >= 1 && incoming().userId.size() <= 128 &&
+                       incoming().guideId is string && isValidId(incoming().guideId) &&
+                       incoming().orderId is string && isValidId(incoming().orderId) &&
+                       incoming().pricePaid is int && incoming().pricePaid >= 5 && incoming().pricePaid <= 999 &&
+                       entitlementId == incoming().userId + '_' + incoming().guideId &&
+                       incoming().keys().hasAll(['userId', 'guideId', 'orderId', 'pricePaid', 'unlockedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'guideId', 'orderId', 'pricePaid', 'unlockedAt']) &&
+                       incoming().unlockedAt is timestamp && incoming().unlockedAt <= request.time;
+      allow update, delete: if false;
     }
 
     match /referralMilestones/{claimId} {
