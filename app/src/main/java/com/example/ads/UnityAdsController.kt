@@ -122,6 +122,11 @@ object UnityAdsController {
     internal fun isLevelPlayKey(keyOrGameId: String): Boolean =
         keyOrGameId.trim().any { it.isLetter() }
 
+    private fun networkLabel(adInfo: LevelPlayAdInfo): String {
+        val raw = runCatching { adInfo.adNetwork }.getOrNull()?.trim().orEmpty()
+        return if (raw.isNotBlank()) " — $raw" else ""
+    }
+
     fun syncAndPreload(context: Context, settings: AppSettings) {
         val keyOrGameId = settings.unityGameId.trim()
         if (!settings.adsEnabled || keyOrGameId.isBlank()) return
@@ -207,7 +212,7 @@ object UnityAdsController {
                 levelPlayInterstitialUnitId = adUnitId
                 created.setListener(object : LevelPlayInterstitialAdListener {
                     override fun onAdLoaded(adInfo: LevelPlayAdInfo) {
-                        _interstitialStatus.value = "LevelPlay Mediation Video Ready ✓"
+                        _interstitialStatus.value = "LevelPlay Video Ready${networkLabel(adInfo)} ✓"
                         if (showLevelPlayOnLoad) {
                             showLevelPlayOnLoad = false
                             val pendingAct = pendingActivityRef?.get()
@@ -225,7 +230,7 @@ object UnityAdsController {
                     }
 
                     override fun onAdDisplayed(adInfo: LevelPlayAdInfo) {
-                        _interstitialStatus.value = "LevelPlay Video Played ✓"
+                        _interstitialStatus.value = "LevelPlay Video Played${networkLabel(adInfo)} ✓"
                     }
 
                     override fun onAdDisplayFailed(error: LevelPlayAdError, adInfo: LevelPlayAdInfo) {
@@ -272,7 +277,7 @@ object UnityAdsController {
                 created.setListener(object : LevelPlayRewardedAdListener {
                     override fun onAdLoaded(adInfo: LevelPlayAdInfo) {
                         _isRewardedReady.value = true
-                        _rewardedStatus.value = "LevelPlay Mediation Rewarded Ready ✓"
+                        _rewardedStatus.value = "LevelPlay Rewarded Ready${networkLabel(adInfo)} ✓"
                         if (showLevelPlayRewardedOnLoad) {
                             showLevelPlayRewardedOnLoad = false
                             val pendingAct = pendingRewardedActivityRef?.get()
@@ -303,12 +308,12 @@ object UnityAdsController {
 
                     override fun onAdDisplayed(adInfo: LevelPlayAdInfo) {
                         _isRewardedReady.value = false
-                        _rewardedStatus.value = "Playing Rewarded Ad..."
+                        _rewardedStatus.value = "Playing Rewarded Ad${networkLabel(adInfo)}..."
                     }
 
                     override fun onAdRewarded(reward: LevelPlayReward, adInfo: LevelPlayAdInfo) {
                         levelPlayRewardedGrantedForShow = true
-                        _rewardedStatus.value = "Reward Earned ✓"
+                        _rewardedStatus.value = "Reward Earned${networkLabel(adInfo)} ✓"
                     }
 
                     override fun onAdDisplayFailed(error: LevelPlayAdError, adInfo: LevelPlayAdInfo) {
@@ -860,6 +865,8 @@ fun UnityBannerAdSlot(
                 override fun onAdLoaded(adInfo: LevelPlayAdInfo) {
                     isBannerLoaded = true
                     bannerStatusText = ""
+                    val net = runCatching { adInfo.adNetwork }.getOrNull()?.trim().orEmpty()
+                    if (net.isNotBlank()) Log.d("UnityBannerAdSlot", "Banner loaded via $net")
                 }
 
                 override fun onAdLoadFailed(error: LevelPlayAdError) {

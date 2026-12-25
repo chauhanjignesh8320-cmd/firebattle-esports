@@ -118,8 +118,6 @@ import com.example.data.model.ProGuideOrder
 import com.example.data.model.ProGuideSecret
 import com.example.data.model.ReferralMilestoneClaim
 import com.example.data.model.ReferralRecord
-import com.example.data.model.StoreItem
-import com.example.data.model.StoreOrder
 import com.example.data.model.TaskClaim
 import com.example.data.model.TeamFormat
 import com.example.data.model.TournamentMatch
@@ -176,16 +174,12 @@ fun PlayerDashboardScreen(
     activeTasks: List<AppTask> = emptyList(),
     myTaskClaims: List<TaskClaim> = emptyList(),
     myPassClaims: List<BooyahPassClaim> = emptyList(),
-    storeItems: List<StoreItem> = emptyList(),
-    myStoreOrders: List<StoreOrder> = emptyList(),
     proGuides: List<ProGuide> = emptyList(),
     myProGuideOrders: List<ProGuideOrder> = emptyList(),
     unlockedGuideIds: Set<String> = emptySet(),
     loadedGuideSecrets: Map<String, ProGuideSecret> = emptyMap(),
     showEarnArena: Boolean = false,
     onSetShowEarnArena: (Boolean) -> Unit = {},
-    showStoreScreen: Boolean = false,
-    onSetShowStoreScreen: (Boolean) -> Unit = {},
     showProGuidesScreen: Boolean = false,
     onSetShowProGuidesScreen: (Boolean) -> Unit = {},
     selectedTab: PlayerTab = PlayerTab.TOURNAMENTS,
@@ -208,7 +202,6 @@ fun PlayerDashboardScreen(
     onSubmitPassUpi: (purpose: String, utr: String, onSuccess: () -> Unit) -> Unit = { _, _, _ -> },
     onClaimPassTier: (Long, String) -> Unit = { _, _ -> },
     onSubmitTaskClaim: (AppTask, String, () -> Unit) -> Unit = { _, _, _ -> },
-    onSubmitStoreOrder: (StoreItem, String, String, () -> Unit) -> Unit = { _, _, _, _ -> },
     onSubmitProGuideOrder: (ProGuide, String, () -> Unit) -> Unit = { _, _, _ -> },
     onLoadProGuideSecret: (String) -> Unit = {},
     onUpdateProfile: (ign: String, gameUid: String, phone: String, onSuccess: () -> Unit) -> Unit,
@@ -242,13 +235,12 @@ fun PlayerDashboardScreen(
     LaunchedEffect(initialReferralCode, referralDeepLinkTrigger) {
         if (initialReferralCode.isNotBlank() && profile.referredByCode.isBlank()) {
             onSetShowEarnArena(false)
-            onSetShowStoreScreen(false)
             onSetShowProGuidesScreen(false)
             onSelectTab(PlayerTab.REFER)
         }
     }
 
-    BackHandler(enabled = selectedTab != PlayerTab.TOURNAMENTS && !showEarnArena && !showStoreScreen && !showProGuidesScreen) {
+    BackHandler(enabled = selectedTab != PlayerTab.TOURNAMENTS && !showEarnArena && !showProGuidesScreen) {
         onSelectTab(PlayerTab.TOURNAMENTS)
     }
 
@@ -289,18 +281,6 @@ fun PlayerDashboardScreen(
                 onSelectTab(PlayerTab.REFER)
             },
             onCopyFeedback = onCopyFeedback,
-            modifier = modifier
-        )
-    } else if (showStoreScreen) {
-        PlayerStoreScreen(
-            profile = profile,
-            settings = activeSettings,
-            storeItems = storeItems,
-            myOrders = myStoreOrders,
-            isBusy = isBusy,
-            onSubmitOrder = onSubmitStoreOrder,
-            onBack = { onSetShowStoreScreen(false) },
-            onFeedback = onCopyFeedback,
             modifier = modifier
         )
     } else if (showProGuidesScreen) {
@@ -379,8 +359,6 @@ fun PlayerDashboardScreen(
                             activeTasks = activeTasks,
                             myTaskClaims = myTaskClaims,
                             myPassClaims = myPassClaims,
-                            storeItems = storeItems,
-                            myStoreOrders = myStoreOrders,
                             proGuides = proGuides,
                             myProGuideOrders = myProGuideOrders,
                             unlockedGuideIds = unlockedGuideIds,
@@ -389,7 +367,6 @@ fun PlayerDashboardScreen(
                             isBusy = isBusy,
                             onSelectTab = onSelectTab,
                             onOpenEarnHub = { onSetShowEarnArena(true) },
-                            onOpenStore = { onSetShowStoreScreen(true) },
                             onOpenProGuides = { onSetShowProGuidesScreen(true) },
                             onEditProfile = { showEditProfileDialog = true },
                             onRequestJoin = { pendingJoinMatch = it },
@@ -467,8 +444,6 @@ fun PlayerDashboardScreen(
                     activeTasks = activeTasks,
                     myTaskClaims = myTaskClaims,
                     myPassClaims = myPassClaims,
-                    storeItems = storeItems,
-                    myStoreOrders = myStoreOrders,
                     proGuides = proGuides,
                     myProGuideOrders = myProGuideOrders,
                     unlockedGuideIds = unlockedGuideIds,
@@ -477,7 +452,6 @@ fun PlayerDashboardScreen(
                     isBusy = isBusy,
                     onSelectTab = onSelectTab,
                     onOpenEarnHub = { onSetShowEarnArena(true) },
-                    onOpenStore = { onSetShowStoreScreen(true) },
                     onOpenProGuides = { onSetShowProGuidesScreen(true) },
                     onEditProfile = { showEditProfileDialog = true },
                     onRequestJoin = { pendingJoinMatch = it },
@@ -659,8 +633,6 @@ private fun PlayerTabContent(
     activeTasks: List<AppTask> = emptyList(),
     myTaskClaims: List<TaskClaim> = emptyList(),
     myPassClaims: List<BooyahPassClaim> = emptyList(),
-    storeItems: List<StoreItem> = emptyList(),
-    myStoreOrders: List<StoreOrder> = emptyList(),
     proGuides: List<ProGuide> = emptyList(),
     myProGuideOrders: List<ProGuideOrder> = emptyList(),
     unlockedGuideIds: Set<String> = emptySet(),
@@ -669,7 +641,6 @@ private fun PlayerTabContent(
     isBusy: Boolean,
     onSelectTab: (PlayerTab) -> Unit,
     onOpenEarnHub: () -> Unit = {},
-    onOpenStore: () -> Unit = {},
     onOpenProGuides: () -> Unit = {},
     onEditProfile: () -> Unit,
     onRequestJoin: (TournamentMatch) -> Unit,
@@ -706,15 +677,12 @@ private fun PlayerTabContent(
             activeTasks = activeTasks,
             milestoneClaims = milestoneClaimsList,
             myPassClaims = myPassClaims,
-            storeItemsCount = storeItems.size,
-            pendingStoreOrdersCount = myStoreOrders.count { it.status == "Pending" },
             proGuidesCount = proGuides.size,
             unlockedGuidesCount = unlockedGuideIds.size,
             pendingGuideOrdersCount = myProGuideOrders.count { it.status == "Pending" },
             isBusy = isBusy,
             onSelectTab = onSelectTab,
             onOpenEarnHub = onOpenEarnHub,
-            onOpenStore = onOpenStore,
             onOpenProGuides = onOpenProGuides,
             onEditProfile = onEditProfile,
             onRequestJoin = onRequestJoin,
@@ -872,15 +840,12 @@ private fun TournamentsSection(
     activeTasks: List<AppTask> = emptyList(),
     milestoneClaims: List<ReferralMilestoneClaim> = emptyList(),
     myPassClaims: List<BooyahPassClaim> = emptyList(),
-    storeItemsCount: Int = 0,
-    pendingStoreOrdersCount: Int = 0,
     proGuidesCount: Int = 0,
     unlockedGuidesCount: Int = 0,
     pendingGuideOrdersCount: Int = 0,
     isBusy: Boolean,
     onSelectTab: (PlayerTab) -> Unit,
     onOpenEarnHub: () -> Unit = {},
-    onOpenStore: () -> Unit = {},
     onOpenProGuides: () -> Unit = {},
     onEditProfile: () -> Unit,
     onRequestJoin: (TournamentMatch) -> Unit,
@@ -957,8 +922,6 @@ private fun TournamentsSection(
             activeTasks = activeTasks,
             milestoneClaims = milestoneClaims,
             myPassClaims = myPassClaims,
-            storeItemsCount = storeItemsCount,
-            pendingStoreOrdersCount = pendingStoreOrdersCount,
             proGuidesCount = proGuidesCount,
             unlockedGuidesCount = unlockedGuidesCount,
             pendingGuideOrdersCount = pendingGuideOrdersCount,
@@ -979,7 +942,6 @@ private fun TournamentsSection(
             onInspectMatch = onInspectMatch,
             onClaimMilestone = onClaimMilestone,
             onOpenEarnHub = onOpenEarnHub,
-            onOpenStore = onOpenStore,
             onOpenProGuides = onOpenProGuides,
             onOpenWallet = { onSelectTab(PlayerTab.WALLET) },
             onOpenRefer = { onSelectTab(PlayerTab.REFER) },

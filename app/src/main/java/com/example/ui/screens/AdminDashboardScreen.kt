@@ -115,8 +115,6 @@ import com.example.data.model.OwnerPayout
 import com.example.data.model.ProGuide
 import com.example.data.model.ProGuideOrder
 import com.example.data.model.ReferPassPurchase
-import com.example.data.model.StoreItem
-import com.example.data.model.StoreOrder
 import com.example.data.model.TaskClaim
 import com.example.data.model.TournamentMatch
 import com.example.data.model.UiState
@@ -165,8 +163,6 @@ fun AdminDashboardScreen(
     dailyBonusStatesState: UiState<List<DailyBonusState>> = UiState.Success(emptyList()),
     allVipPassesState: UiState<List<VipPassPurchase>> = UiState.Success(emptyList()),
     allReferPassesState: UiState<List<ReferPassPurchase>> = UiState.Success(emptyList()),
-    storeItemsState: UiState<List<StoreItem>> = UiState.Success(emptyList()),
-    storeOrdersState: UiState<List<StoreOrder>> = UiState.Success(emptyList()),
     proGuidesState: UiState<List<ProGuide>> = UiState.Success(emptyList()),
     proGuideOrdersState: UiState<List<ProGuideOrder>> = UiState.Success(emptyList()),
     isBusy: Boolean,
@@ -191,12 +187,6 @@ fun AdminDashboardScreen(
     onDeleteAppTask: (String) -> Unit = {},
     onApproveTaskClaim: (TaskClaim) -> Unit = {},
     onRejectTaskClaim: (String) -> Unit = {},
-    onSeedStarterStoreItems: () -> Unit = {},
-    onCreateStoreItem: (String, String, String, String, String, String, () -> Unit) -> Unit = { _, _, _, _, _, _, _ -> },
-    onToggleStoreItem: (StoreItem) -> Unit = {},
-    onDeleteStoreItem: (String) -> Unit = {},
-    onFulfillStoreOrder: (StoreOrder, String, String, () -> Unit) -> Unit = { _, _, _, _ -> },
-    onRejectStoreOrder: (String, String) -> Unit = { _, _ -> },
     onSeedStarterProGuides: () -> Unit = {},
     onCreateProGuide: (
         String, String, String, String, String, String, String, String, String, String, String,
@@ -309,8 +299,6 @@ fun AdminDashboardScreen(
                         dailyBonusStatesState = dailyBonusStatesState,
                         allVipPassesState = allVipPassesState,
                         allReferPassesState = allReferPassesState,
-                        storeItemsState = storeItemsState,
-                        storeOrdersState = storeOrdersState,
                         proGuidesState = proGuidesState,
                         proGuideOrdersState = proGuideOrdersState,
                         isBusy = isBusy,
@@ -333,12 +321,6 @@ fun AdminDashboardScreen(
                         onDeleteAppTask = onDeleteAppTask,
                         onApproveTaskClaim = onApproveTaskClaim,
                         onRejectTaskClaim = onRejectTaskClaim,
-                        onSeedStarterStoreItems = onSeedStarterStoreItems,
-                        onCreateStoreItem = onCreateStoreItem,
-                        onToggleStoreItem = onToggleStoreItem,
-                        onDeleteStoreItem = onDeleteStoreItem,
-                        onFulfillStoreOrder = onFulfillStoreOrder,
-                        onRejectStoreOrder = onRejectStoreOrder,
                         onSeedStarterProGuides = onSeedStarterProGuides,
                         onCreateProGuide = onCreateProGuide,
                         onToggleProGuide = onToggleProGuide,
@@ -412,8 +394,6 @@ fun AdminDashboardScreen(
                     dailyBonusStatesState = dailyBonusStatesState,
                     allVipPassesState = allVipPassesState,
                     allReferPassesState = allReferPassesState,
-                    storeItemsState = storeItemsState,
-                    storeOrdersState = storeOrdersState,
                     proGuidesState = proGuidesState,
                     proGuideOrdersState = proGuideOrdersState,
                     isBusy = isBusy,
@@ -436,12 +416,6 @@ fun AdminDashboardScreen(
                     onDeleteAppTask = onDeleteAppTask,
                     onApproveTaskClaim = onApproveTaskClaim,
                     onRejectTaskClaim = onRejectTaskClaim,
-                    onSeedStarterStoreItems = onSeedStarterStoreItems,
-                    onCreateStoreItem = onCreateStoreItem,
-                    onToggleStoreItem = onToggleStoreItem,
-                    onDeleteStoreItem = onDeleteStoreItem,
-                    onFulfillStoreOrder = onFulfillStoreOrder,
-                    onRejectStoreOrder = onRejectStoreOrder,
                     onSeedStarterProGuides = onSeedStarterProGuides,
                     onCreateProGuide = onCreateProGuide,
                     onToggleProGuide = onToggleProGuide,
@@ -632,8 +606,6 @@ private fun AdminTabBody(
     dailyBonusStatesState: UiState<List<DailyBonusState>>,
     allVipPassesState: UiState<List<VipPassPurchase>>,
     allReferPassesState: UiState<List<ReferPassPurchase>>,
-    storeItemsState: UiState<List<StoreItem>>,
-    storeOrdersState: UiState<List<StoreOrder>>,
     proGuidesState: UiState<List<ProGuide>>,
     proGuideOrdersState: UiState<List<ProGuideOrder>>,
     isBusy: Boolean,
@@ -656,12 +628,6 @@ private fun AdminTabBody(
     onDeleteAppTask: (String) -> Unit,
     onApproveTaskClaim: (TaskClaim) -> Unit,
     onRejectTaskClaim: (String) -> Unit,
-    onSeedStarterStoreItems: () -> Unit,
-    onCreateStoreItem: (String, String, String, String, String, String, () -> Unit) -> Unit,
-    onToggleStoreItem: (StoreItem) -> Unit,
-    onDeleteStoreItem: (String) -> Unit,
-    onFulfillStoreOrder: (StoreOrder, String, String, () -> Unit) -> Unit,
-    onRejectStoreOrder: (String, String) -> Unit,
     onSeedStarterProGuides: () -> Unit,
     onCreateProGuide: (
         String, String, String, String, String, String, String, String, String, String, String,
@@ -839,15 +805,6 @@ private fun AdminTabBody(
                     AdminDepositAlertsCard()
                 }
                 item {
-                    val storeOrders = (storeOrdersState as? UiState.Success)?.data.orEmpty()
-                    AdminStoreOrdersCard(
-                        orders = storeOrders,
-                        isBusy = isBusy,
-                        onDeliverOrder = onFulfillStoreOrder,
-                        onRejectOrder = onRejectStoreOrder
-                    )
-                }
-                item {
                     val guideOrders = (proGuideOrdersState as? UiState.Success)?.data.orEmpty()
                     AdminProGuideOrdersCard(
                         orders = guideOrders,
@@ -970,17 +927,6 @@ private fun AdminTabBody(
                         onDeleteTask = onDeleteAppTask,
                         onApproveClaim = onApproveTaskClaim,
                         onRejectClaim = onRejectTaskClaim
-                    )
-                }
-                item {
-                    val storeItems = (storeItemsState as? UiState.Success)?.data.orEmpty()
-                    AdminStoreItemsCard(
-                        items = storeItems,
-                        isBusy = isBusy,
-                        onSeedStarterPacks = onSeedStarterStoreItems,
-                        onCreateItem = onCreateStoreItem,
-                        onToggleItemActive = onToggleStoreItem,
-                        onDeleteItem = onDeleteStoreItem
                     )
                 }
                 item {
@@ -2431,7 +2377,7 @@ private fun AdminSettingsCard(
             }
 
             Text(
-                text = "Unity Ads Revenue (100% Admin Payout)",
+                text = "Ads Revenue & Mediation (100% Admin Payout)",
                 style = MaterialTheme.typography.titleMedium,
                 color = EmeraldWin,
                 modifier = Modifier.padding(top = 6.dp)
@@ -2453,13 +2399,13 @@ private fun AdminSettingsCard(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Show LevelPlay Multi-Network Ads (Unity + AppLovin + Mintegral)",
+                                text = "Show LevelPlay Multi-Network Ads (AdMob + Unity + AppLovin + Mintegral)",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = TextPrimary,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Runs Unity Ads, AppLovin & Mintegral together via LevelPlay Mediation for highest eCPM bidding across Banner, Interstitial & Rewarded Video.",
+                                text = "Runs Google AdMob, Unity Ads, AppLovin & Mintegral together via LevelPlay Mediation for highest eCPM bidding across Banner, Interstitial & Rewarded Video.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = TextSecondary
                             )
@@ -2648,7 +2594,7 @@ private fun AdminSettingsCard(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "Mediation Adapters Active: Unity Ads + AppLovin + Mintegral (Auto Highest-Bid Auction). Enter your LevelPlay App Key above & link AppLovin + Mintegral inside the LevelPlay dashboard.",
+                                text = "Mediation Adapters Active: Google AdMob + Unity Ads + AppLovin + Mintegral (Auto Highest-Bid Auction). Link AdMob inside your LevelPlay dashboard & set your live ADMOB_APP_ID in AI Studio Secrets for production revenue.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = EmeraldWin,
                                 fontWeight = FontWeight.SemiBold,

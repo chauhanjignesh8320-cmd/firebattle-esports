@@ -18,8 +18,6 @@ import com.example.data.model.OwnerPayout
 import com.example.data.model.ProGuide
 import com.example.data.model.ProGuideOrder
 import com.example.data.model.ReferPassPurchase
-import com.example.data.model.StoreItem
-import com.example.data.model.StoreOrder
 import com.example.data.model.TaskClaim
 import com.example.data.model.TournamentMatch
 import com.example.data.model.UiState
@@ -196,14 +194,6 @@ class AdminViewModel(
 
     val allReferPassesState: StateFlow<UiState<List<ReferPassPurchase>>> = repository.observeAllReferPasses(currentUserId)
         .toUiState("refer passes")
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
-
-    val allStoreItemsState: StateFlow<UiState<List<StoreItem>>> = repository.observeAllStoreItems(currentUserId)
-        .toUiState("store packs")
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
-
-    val allStoreOrdersState: StateFlow<UiState<List<StoreOrder>>> = repository.observeAllStoreOrders(currentUserId)
-        .toUiState("store orders")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), UiState.Success(emptyList()))
 
     val allProGuidesState: StateFlow<UiState<List<ProGuide>>> = repository.observeAllProGuides(currentUserId)
@@ -672,70 +662,6 @@ class AdminViewModel(
     fun rejectTaskClaim(claimId: String, note: String = "") {
         runAction("Task claim marked Rejected.") {
             repository.rejectTaskClaim(claimId, note)
-        }
-    }
-
-    fun createStoreItem(
-        title: String,
-        category: String,
-        gameOrPlatform: String,
-        priceText: String,
-        badge: String,
-        deliveryNote: String,
-        onSuccess: () -> Unit
-    ) {
-        val price = priceText.trim().toLongOrNull()
-        if (price == null || price !in 10L..20000L) {
-            _events.tryEmit("Enter a valid price between ₹10 and ₹20,000.")
-            return
-        }
-        runAction("Store pack added!") {
-            repository.createStoreItem(title, category, gameOrPlatform, price, badge, deliveryNote).also {
-                if (it.isSuccess) onSuccess()
-            }
-        }
-    }
-
-    fun seedStarterStoreItems() {
-        if (_isBusy.value) return
-        viewModelScope.launch {
-            _isBusy.value = true
-            try {
-                val res = repository.seedStarterStoreItems()
-                res.fold(
-                    onSuccess = { count ->
-                        val msg = if (count > 0) "$count popular packs added to Store!" else "Popular packs are already added."
-                        _events.tryEmit(msg)
-                    },
-                    onFailure = { err -> _events.tryEmit(err.localizedMessage ?: "Failed to add starter packs.") }
-                )
-            } finally {
-                _isBusy.value = false
-            }
-        }
-    }
-
-    fun toggleStoreItemActive(item: StoreItem) {
-        runAction(if (item.active) "Pack paused." else "Pack live!") {
-            repository.toggleStoreItemActive(item.id, !item.active)
-        }
-    }
-
-    fun deleteStoreItem(itemId: String) {
-        runAction("Pack deleted.") { repository.deleteStoreItem(itemId) }
-    }
-
-    fun fulfillStoreOrder(order: StoreOrder, deliveryCode: String, note: String, onSuccess: () -> Unit) {
-        runAction("Order marked Delivered!") {
-            repository.fulfillStoreOrderAtomic(order, deliveryCode, note).also {
-                if (it.isSuccess) onSuccess()
-            }
-        }
-    }
-
-    fun rejectStoreOrder(orderId: String, reason: String) {
-        runAction("Order rejected.") {
-            repository.rejectStoreOrder(orderId, reason.ifBlank { "UPI payment not verified" })
         }
     }
 

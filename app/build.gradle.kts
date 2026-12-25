@@ -20,6 +20,25 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    val envAdmobAppId = run {
+      val envVal = System.getenv("ADMOB_APP_ID")?.trim().orEmpty()
+      if (envVal.startsWith("ca-app-pub-")) {
+        envVal
+      } else {
+        val envFile = rootProject.file(".env")
+        val fileVal = if (envFile.exists()) {
+          envFile.readLines()
+            .firstOrNull { it.trimStart().startsWith("ADMOB_APP_ID=") }
+            ?.substringAfter("=")
+            ?.trim()
+            ?.trim('"', '\'')
+            .orEmpty()
+        } else ""
+        if (fileVal.startsWith("ca-app-pub-")) fileVal else "ca-app-pub-3919502798468800~2491064713"
+      }
+    }
+    manifestPlaceholders["ADMOB_APP_ID"] = envAdmobAppId
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -124,6 +143,7 @@ dependencies {
   implementation(libs.levelplay.unity.adapter)
   implementation(libs.levelplay.applovin.adapter)
   implementation(libs.levelplay.mintegral.adapter)
+  implementation(libs.levelplay.admob.adapter)
   implementation(libs.play.services.ads.identifier)
   implementation(libs.play.services.appset)
   // implementation(libs.logging.interceptor)

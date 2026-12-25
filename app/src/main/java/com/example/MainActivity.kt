@@ -300,8 +300,6 @@ private fun AuthenticatedArenaShell(
     val activeTasksState by playerViewModel.activeTasksState.collectAsStateWithLifecycle()
     val myTaskClaimsState by playerViewModel.myTaskClaimsState.collectAsStateWithLifecycle()
     val myPassClaimsState by playerViewModel.myPassClaimsState.collectAsStateWithLifecycle()
-    val activeStoreItemsState by playerViewModel.activeStoreItemsState.collectAsStateWithLifecycle()
-    val myStoreOrdersState by playerViewModel.myStoreOrdersState.collectAsStateWithLifecycle()
     val activeProGuidesState by playerViewModel.activeProGuidesState.collectAsStateWithLifecycle()
     val myProGuideOrdersState by playerViewModel.myProGuideOrdersState.collectAsStateWithLifecycle()
     val myProGuideEntitlementsState by playerViewModel.myProGuideEntitlementsState.collectAsStateWithLifecycle()
@@ -311,7 +309,6 @@ private fun AuthenticatedArenaShell(
     var currentMode by rememberSaveable { mutableStateOf(AppMode.PLAYER) }
     var selectedPlayerTab by rememberSaveable { mutableStateOf(PlayerTab.TOURNAMENTS) }
     var showEarnArena by rememberSaveable { mutableStateOf(false) }
-    var showStoreScreen by rememberSaveable { mutableStateOf(false) }
     var showProGuidesScreen by rememberSaveable { mutableStateOf(false) }
     var alertsDialogTrigger by rememberSaveable { mutableStateOf(0) }
     var adminDepositsTabTrigger by rememberSaveable { mutableIntStateOf(0) }
@@ -461,7 +458,6 @@ private fun AuthenticatedArenaShell(
         if (openRoomAlertsSignal > 0) {
             currentMode = AppMode.PLAYER
             showEarnArena = false
-            showStoreScreen = false
             showProGuidesScreen = false
             selectedPlayerTab = PlayerTab.TOURNAMENTS
             alertsDialogTrigger += 1
@@ -480,7 +476,6 @@ private fun AuthenticatedArenaShell(
             val prefs = context.getSharedPreferences("firebattle_prefs", Context.MODE_PRIVATE)
             prefs.edit().remove("pending_phonepe_order_id").apply()
             showEarnArena = false
-            showStoreScreen = false
             showProGuidesScreen = false
             selectedPlayerTab = PlayerTab.WALLET
             currentMode = AppMode.PLAYER
@@ -502,7 +497,6 @@ private fun AuthenticatedArenaShell(
         if (referralDeepLinkTrigger > 0 || prof.referredByCode.isBlank()) {
             currentMode = AppMode.PLAYER
             showEarnArena = false
-            showStoreScreen = false
             showProGuidesScreen = false
             selectedPlayerTab = PlayerTab.REFER
             when {
@@ -631,7 +625,7 @@ private fun AuthenticatedArenaShell(
                     snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                     topBar = {
                         val hideTopBar = currentMode == AppMode.PLAYER &&
-                            (selectedPlayerTab == PlayerTab.WALLET || showEarnArena || showStoreScreen || showProGuidesScreen)
+                            (selectedPlayerTab == PlayerTab.WALLET || showEarnArena || showProGuidesScreen)
                         if (!hideTopBar) {
                             FirebattleTopBar(
                                 currentMode = currentMode,
@@ -687,8 +681,6 @@ private fun AuthenticatedArenaShell(
                             val allDailyBonusStates by adminViewModel.allDailyBonusStates.collectAsStateWithLifecycle()
                             val allVipPasses by adminViewModel.allVipPassesState.collectAsStateWithLifecycle()
                             val allReferPasses by adminViewModel.allReferPassesState.collectAsStateWithLifecycle()
-                            val allStoreItems by adminViewModel.allStoreItemsState.collectAsStateWithLifecycle()
-                            val allStoreOrders by adminViewModel.allStoreOrdersState.collectAsStateWithLifecycle()
                             val allProGuides by adminViewModel.allProGuidesState.collectAsStateWithLifecycle()
                             val allProGuideOrders by adminViewModel.allProGuideOrdersState.collectAsStateWithLifecycle()
                             val adminBusy by adminViewModel.isBusy.collectAsStateWithLifecycle()
@@ -713,8 +705,6 @@ private fun AuthenticatedArenaShell(
                                 dailyBonusStatesState = allDailyBonusStates,
                                 allVipPassesState = allVipPasses,
                                 allReferPassesState = allReferPasses,
-                                storeItemsState = allStoreItems,
-                                storeOrdersState = allStoreOrders,
                                 proGuidesState = allProGuides,
                                 proGuideOrdersState = allProGuideOrders,
                                 isBusy = adminBusy,
@@ -796,24 +786,6 @@ private fun AuthenticatedArenaShell(
                                 onRejectTaskClaim = { claimId ->
                                     adminViewModel.rejectTaskClaim(claimId)
                                 },
-                                onSeedStarterStoreItems = {
-                                    adminViewModel.seedStarterStoreItems()
-                                },
-                                onCreateStoreItem = { title, category, gameOrPlatform, priceText, badge, deliveryNote, onSuccess ->
-                                    adminViewModel.createStoreItem(title, category, gameOrPlatform, priceText, badge, deliveryNote, onSuccess)
-                                },
-                                onToggleStoreItem = { item ->
-                                    adminViewModel.toggleStoreItemActive(item)
-                                },
-                                onDeleteStoreItem = { itemId ->
-                                    adminViewModel.deleteStoreItem(itemId)
-                                },
-                                onFulfillStoreOrder = { order, deliveryCode, note, onSuccess ->
-                                    adminViewModel.fulfillStoreOrder(order, deliveryCode, note, onSuccess)
-                                },
-                                onRejectStoreOrder = { orderId, reason ->
-                                    adminViewModel.rejectStoreOrder(orderId, reason)
-                                },
                                 onSeedStarterProGuides = {
                                     adminViewModel.seedStarterProGuides()
                                 },
@@ -878,16 +850,12 @@ private fun AuthenticatedArenaShell(
                                 activeTasks = (activeTasksState as? UiState.Success)?.data.orEmpty(),
                                 myTaskClaims = (myTaskClaimsState as? UiState.Success)?.data.orEmpty(),
                                 myPassClaims = (myPassClaimsState as? UiState.Success)?.data.orEmpty(),
-                                storeItems = (activeStoreItemsState as? UiState.Success)?.data.orEmpty(),
-                                myStoreOrders = (myStoreOrdersState as? UiState.Success)?.data.orEmpty(),
                                 proGuides = (activeProGuidesState as? UiState.Success)?.data.orEmpty(),
                                 myProGuideOrders = (myProGuideOrdersState as? UiState.Success)?.data.orEmpty(),
                                 unlockedGuideIds = (myProGuideEntitlementsState as? UiState.Success)?.data.orEmpty().map { it.guideId }.toSet(),
                                 loadedGuideSecrets = loadedGuideSecrets,
                                 showEarnArena = showEarnArena,
                                 onSetShowEarnArena = { showEarnArena = it },
-                                showStoreScreen = showStoreScreen,
-                                onSetShowStoreScreen = { showStoreScreen = it },
                                 showProGuidesScreen = showProGuidesScreen,
                                 onSetShowProGuidesScreen = { showProGuidesScreen = it },
                                 selectedTab = selectedPlayerTab,
@@ -936,9 +904,6 @@ private fun AuthenticatedArenaShell(
                                 },
                                 onSubmitTaskClaim = { task, proofText, onSuccess ->
                                     playerViewModel.submitTaskClaim(task, profile, proofText, onSuccess)
-                                },
-                                onSubmitStoreOrder = { item, targetInfo, utr, onSuccess ->
-                                    playerViewModel.submitStoreOrder(item, profile, targetInfo, utr, onSuccess)
                                 },
                                 onSubmitProGuideOrder = { guide, utr, onSuccess ->
                                     playerViewModel.submitProGuideOrder(guide, profile, utr, onSuccess)

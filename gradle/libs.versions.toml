@@ -46,6 +46,7 @@ levelplayMediation = "9.8.0"
 levelplayUnityAdapter = "5.16.0"
 levelplayApplovinAdapter = "5.12.0"
 levelplayMintegralAdapter = "5.26.0"
+levelplayAdmobAdapter = "5.20.0"
 playServicesAdsIdentifier = "18.1.0"
 playServicesAppset = "16.0.0"
 
@@ -109,6 +110,7 @@ levelplay-mediation = { group = "com.unity3d.ads-mediation", name = "mediation-s
 levelplay-unity-adapter = { group = "com.unity3d.ads-mediation", name = "unityads-adapter", version.ref = "levelplayUnityAdapter" }
 levelplay-applovin-adapter = { group = "com.unity3d.ads-mediation", name = "applovin-adapter", version.ref = "levelplayApplovinAdapter" }
 levelplay-mintegral-adapter = { group = "com.unity3d.ads-mediation", name = "mintegral-adapter", version.ref = "levelplayMintegralAdapter" }
+levelplay-admob-adapter = { group = "com.unity3d.ads-mediation", name = "admob-adapter", version.ref = "levelplayAdmobAdapter" }
 play-services-ads-identifier = { group = "com.google.android.gms", name = "play-services-ads-identifier", version.ref = "playServicesAdsIdentifier" }
 play-services-appset = { group = "com.google.android.gms", name = "play-services-appset", version.ref = "playServicesAppset" }
 
